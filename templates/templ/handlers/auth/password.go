@@ -110,5 +110,9 @@ func resetPassword(ctx context.Context, s *services.Services, email, token, pass
 	if err := models.UpdatePassword(ctx, tx, u.ID, hash); err != nil {
 		return err
 	}
+	// A reset also revokes every API token.
+	if err := models.DeleteUserTokens(ctx, tx, u.ID); err != nil {
+		return err
+	}
 	return tx.Commit(ctx)
 }

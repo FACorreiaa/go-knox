@@ -31,5 +31,6 @@ func All(d Deps) *river.Workers {
 	river.AddWorker(w, &SendVerificationEmailWorker{Deps: d})
 	river.AddWorker(w, &SendPasswordResetWorker{Deps: d})
 	river.AddWorker(w, &PruneResetTokensWorker{Deps: d})
+	river.AddWorker(w, &PruneTokensWorker{Deps: d})
 	return w
 }

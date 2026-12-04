@@ -230,3 +230,16 @@ func TestResetTokenNotInJobArgs(t *testing.T) {
 		t.Fatalf("args = %s", args)
 	}
 }
+
+func TestResetRevokesAPITokens(t *testing.T) {
+	c := tests.New(t)
+	u := createUser(t, func(u *models.User) { u.Email = "ada@example.com" })
+	tok := issueToken(t, c, u.Email, "password")
+	bearer(c, tok).GetJSON("/api/user").AssertOK()
+
+	link := requestResetLink(t, c, u.Email)
+	token, email := tokenOf(t, link)
+	assertRedirect(t, c.PostForm("/reset-password", resetForm(token, email, "brand new pass")), "/login")
+
+	bearer(c, tok).GetJSON("/api/user").AssertStatus(401)
+}

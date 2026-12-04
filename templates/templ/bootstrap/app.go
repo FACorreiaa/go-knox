@@ -49,11 +49,12 @@ func NewServer(s *services.Services) *echo.Echo {
 	return e
 }
 
-// stateless requests (assets, health check) skip sessions and CSRF, so they
+// stateless requests (assets, health check, /api) skip sessions and CSRF, so they
 // never touch the session table.
 func stateless(c *echo.Context) bool {
 	p := c.Request().URL.Path
-	return strings.HasPrefix(p, "/build/") || p == "/up" || p == "/favicon.ico"
+	return strings.HasPrefix(p, "/build/") || p == "/up" || p == "/favicon.ico" ||
+		p == "/api" || strings.HasPrefix(p, "/api/")
 }
 
 func skip(skipper func(*echo.Context) bool, mw echo.MiddlewareFunc) echo.MiddlewareFunc {
@@ -134,5 +135,7 @@ func Commands(cfg config.Config) []commands.Command {
 		&commands.MakeMigration{},
 		&commands.Seed{DatabaseURL: cfg.DatabaseURL},
 		&commands.KeyGenerate{Out: os.Stdout},
+		&commands.TokenCreate{DatabaseURL: cfg.DatabaseURL, Out: os.Stdout},
+		&commands.TokenPrune{DatabaseURL: cfg.DatabaseURL},
 	}
 }
