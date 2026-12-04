@@ -131,5 +131,6 @@ func Commands(cfg config.Config) []commands.Command {
 		&commands.MigrateFresh{DatabaseURL: cfg.DatabaseURL},
 		&commands.MakeMigration{},
 		&commands.Seed{DatabaseURL: cfg.DatabaseURL},
+		&commands.KeyGenerate{Out: os.Stdout},
 	}
 }

@@ -2,10 +2,13 @@
 package config
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"log/slog"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/caarlos0/env/v11"
@@ -22,6 +25,34 @@ type Config struct {
 	TrustedProxies  []string      `env:"TRUSTED_PROXIES" envSeparator:","`
 	// LogLevel is debug, info, warn or error (any case). The zero value is info.
 	LogLevel slog.Level `env:"LOG_LEVEL" envDefault:"info"`
+
+	// AppKey is APP_KEY as written: "base64:" plus 32 random bytes. Generate
+	// one with `go run . key:generate`.
+	AppKey string `env:"APP_KEY"`
+	// Key is the decoded AppKey, used to sign URLs. Filled by Load.
+	Key []byte `env:"-"`
+	// DevKey is true when Key is the deterministic local fallback because
+	// APP_KEY was empty.
+	DevKey bool `env:"-"`
+}
+
+const keyPrefix = "base64:"
+
+// ParseKey decodes an APP_KEY: "base64:" followed by standard base64 of
+// exactly 32 bytes.
+func ParseKey(s string) ([]byte, error) {
+	enc, ok := strings.CutPrefix(s, keyPrefix)
+	if !ok {
+		return nil, errors.New(`APP_KEY must start with "base64:"; run "go run . key:generate"`)
+	}
+	b, err := base64.StdEncoding.DecodeString(enc)
+	if err != nil {
+		return nil, fmt.Errorf("APP_KEY is not valid base64: %w", err)
+	}
+	if len(b) != 32 {
+		return nil, fmt.Errorf("APP_KEY must decode to 32 bytes, got %d", len(b))
+	}
+	return b, nil
 }
 
 // Load reads .env (if present) and then parses the environment.
@@ -33,6 +64,20 @@ func Load() (Config, error) {
 	var c Config
 	if err := env.Parse(&c); err != nil {
 		return Config{}, fmt.Errorf("parse config: %w", err)
+	}
+	switch {
+	case c.AppKey != "":
+		key, err := ParseKey(c.AppKey)
+		if err != nil {
+			return Config{}, err
+		}
+		c.Key = key
+	case c.IsLocal():
+		// Deterministic, so serve and queue:work agree without setup.
+		sum := sha256.Sum256([]byte("goknox-local-dev:" + c.AppName))
+		c.Key, c.DevKey = sum[:], true
+	default:
+		return Config{}, errors.New(`APP_KEY is required when APP_ENV is not local; run "go run . key:generate"`)
 	}
 	return c, nil
 }

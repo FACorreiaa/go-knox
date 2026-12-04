@@ -28,6 +28,9 @@ func (*Serve) Name() string        { return "serve" }
 func (*Serve) Description() string { return "Start the HTTP server" }
 
 func (c *Serve) Run(ctx context.Context, _ []string) error {
+	if c.Config.DevKey && c.Log != nil {
+		c.Log.Warn("APP_KEY is empty; using an insecure local development key")
+	}
 	pool, err := database.Connect(ctx, c.Config.DatabaseURL)
 	if err != nil {
 		return err

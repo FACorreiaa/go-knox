@@ -1,7 +1,10 @@
 package config
 
 import (
+	"bytes"
+	"encoding/base64"
 	"log/slog"
+	"strings"
 	"testing"
 )
 
@@ -37,5 +40,58 @@ func TestLogLevelInvalid(t *testing.T) {
 func TestLogLevelZeroIsInfo(t *testing.T) {
 	if (Config{}).LogLevel != slog.LevelInfo {
 		t.Fatal("zero LogLevel is not info")
+	}
+}
+
+func TestLoadRequiresAppKeyOutsideLocal(t *testing.T) {
+	t.Setenv("APP_ENV", "production")
+	t.Setenv("APP_KEY", "")
+	_, err := Load()
+	if err == nil || !strings.Contains(err.Error(), "APP_KEY") {
+		t.Fatalf("want an APP_KEY error, got %v", err)
+	}
+}
+
+func TestLoadRejectsMalformedAppKey(t *testing.T) {
+	for _, env := range []string{"local", "production"} {
+		for _, key := range []string{"base64:AAAA", "plain", "base64:!!!"} {
+			t.Setenv("APP_ENV", env)
+			t.Setenv("APP_KEY", key)
+			if _, err := Load(); err == nil || !strings.Contains(err.Error(), "APP_KEY") {
+				t.Fatalf("APP_ENV=%s APP_KEY=%q: want an APP_KEY error, got %v", env, key, err)
+			}
+		}
+	}
+}
+
+func TestLoadAcceptsValidAppKey(t *testing.T) {
+	raw := bytes.Repeat([]byte{7}, 32)
+	t.Setenv("APP_ENV", "production")
+	t.Setenv("APP_KEY", "base64:"+base64.StdEncoding.EncodeToString(raw))
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(c.Key, raw) || c.DevKey {
+		t.Fatalf("Key=%x DevKey=%v", c.Key, c.DevKey)
+	}
+}
+
+func TestLoadLocalFallsBackToDevKey(t *testing.T) {
+	t.Setenv("APP_ENV", "local")
+	t.Setenv("APP_KEY", "")
+	t.Setenv("APP_NAME", "Same")
+	a, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := Load()
+	if len(a.Key) != 32 || !a.DevKey || !bytes.Equal(a.Key, b.Key) {
+		t.Fatalf("len=%d dev=%v equal=%v", len(a.Key), a.DevKey, bytes.Equal(a.Key, b.Key))
+	}
+	t.Setenv("APP_NAME", "Other")
+	c, _ := Load()
+	if bytes.Equal(a.Key, c.Key) {
+		t.Fatal("dev key should depend on APP_NAME")
 	}
 }

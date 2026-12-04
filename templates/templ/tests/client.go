@@ -37,6 +37,7 @@ func Config() config.Config {
 		AppURL:          baseURL,
 		Addr:            ":0",
 		SessionLifetime: 2 * time.Hour,
+		Key:             []byte("goknox-test-key-0123456789abcdef"), // 32 bytes
 	}
 }
 
