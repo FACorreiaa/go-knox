@@ -4,8 +4,8 @@
 {
 	servers {
 		# Cloudflare edge ranges (refresh from https://www.cloudflare.com/ips/).
-		# Caddy then takes the client IP from CF-Connecting-IP and passes it to
-		# the app in X-Forwarded-For. Harmless locally: no request comes from them.
+		# Caddy then resolves the client IP from CF-Connecting-IP and passes it to
+		# the app via header_up below. Harmless locally: no request comes from them.
 		import /etc/caddy/cloudflare.caddy
 		client_ip_headers CF-Connecting-IP X-Forwarded-For
 	}
@@ -13,6 +13,10 @@
 
 {$APP_DOMAIN:localhost} {
 	encode zstd gzip
-	reverse_proxy app:8080
+	reverse_proxy app:8080 {
+		# One resolved client IP (trusted Cloudflare peers -> CF-Connecting-IP),
+		# not "<client>, <edge>": the app trusts only Caddy and takes this value.
+		header_up X-Forwarded-For {client_ip}
+	}
 	import /etc/caddy/tls.caddy
 }
