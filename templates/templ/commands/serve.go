@@ -45,6 +45,11 @@ func (c *Serve) Run(ctx context.Context, _ []string) error {
 
 	s := services.New(c.Config, pool, queue, c.Log)
 	defer s.Close()
+	// ctx is the signal context: on shutdown the hub ends every open stream,
+	// so Echo's graceful shutdown does not wait on them.
+	if err := s.StartHub(ctx); err != nil {
+		return err
+	}
 
 	e := c.NewServer(s)
 	sc := echo.StartConfig{Address: c.Config.Addr, GracefulTimeout: 10 * time.Second, HideBanner: true}

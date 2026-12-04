@@ -8,7 +8,9 @@ import (
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 
+	"app/config"
 	"app/database/factories"
+	"app/internal/broadcast"
 	"app/jobs"
 	"app/services"
 	"app/tests"
@@ -102,5 +104,37 @@ func TestDrainJobsUsesTheClientsConfig(t *testing.T) {
 	}
 	if !strings.Contains(sent[0].Text, name) || !strings.Contains(sent[0].Text, "http://drained.test/verify-email/") {
 		t.Fatalf("mail does not use the client's config:\n%s", sent[0].Text)
+	}
+}
+
+// tests.New starts a hub; StopHub ends its subscriptions, waits for it and
+// may be called again before cleanup stops it too.
+func TestClientStopHub(t *testing.T) {
+	var svc *services.Services
+	c := tests.New(t, tests.WithServices(func(s *services.Services) { svc = s }))
+	if svc.Hub == nil {
+		t.Fatal("tests.New did not start the hub")
+	}
+	sub := svc.Hub.Subscribe([]string{"c"})
+	c.StopHub()
+	c.StopHub()
+	select {
+	case _, ok := <-sub.C():
+		if ok {
+			t.Fatal("got a message, want the subscription closed")
+		}
+	default:
+		t.Fatal("subscription still open after StopHub returned")
+	}
+	if sub.Err() != broadcast.ErrHubStopped {
+		t.Fatalf("Err() = %v, want ErrHubStopped", sub.Err())
+	}
+}
+
+func TestStartHubNeedsDatabase(t *testing.T) {
+	s := services.New(config.Config{}, nil, nil, nil)
+	defer s.Close()
+	if err := s.StartHub(context.Background()); err == nil {
+		t.Fatal("StartHub with no database returned nil")
 	}
 }

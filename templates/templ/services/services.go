@@ -3,9 +3,13 @@
 package services
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/alexedwards/scs/pgxstore"
@@ -34,8 +38,10 @@ type Services struct {
 	Log       *slog.Logger
 	Events    *events.Dispatcher
 	Broadcast *broadcast.Broadcaster
+	Hub       *broadcast.Hub // nil until StartHub
 
 	closers []func()
+	stopHub func()
 }
 
 // Option adjusts how New builds the services.
@@ -104,7 +110,56 @@ func (s *Services) SetQueue(q *river.Client[pgx.Tx]) {
 	s.Broadcast.SetQueue(q)
 }
 
-// Close stops background work started by New. It does not close DB or Queue;
+// hubReadyTimeout bounds how long StartHub waits for the first LISTEN.
+const hubReadyTimeout = 10 * time.Second
+
+// StartHub runs the broadcast hub until ctx is cancelled or Close is called,
+// and waits until it listens. New does not start it, because route:list
+// builds services without a database.
+func (s *Services) StartHub(ctx context.Context) error {
+	if s.DB == nil {
+		return errors.New("services: StartHub needs a database")
+	}
+	if s.Hub != nil {
+		return errors.New("services: hub already started")
+	}
+	h := broadcast.NewHub(s.DB, s.Log)
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if err := h.Run(ctx); err != nil {
+			s.Log.Error("broadcast hub stopped", "err", err)
+		}
+	}()
+	stop := sync.OnceFunc(func() { cancel(); <-done })
+
+	timer := time.NewTimer(hubReadyTimeout)
+	defer timer.Stop()
+	select {
+	case <-h.Ready():
+	case <-done:
+		cancel()
+		return fmt.Errorf("services: broadcast hub stopped before ready: %w", context.Cause(ctx))
+	case <-timer.C:
+		stop()
+		return fmt.Errorf("services: broadcast hub not ready after %s", hubReadyTimeout)
+	}
+	s.Hub, s.stopHub = h, stop
+	s.closers = append(s.closers, stop)
+	return nil
+}
+
+// StopHub stops the hub started by StartHub and waits for it; every open
+// subscription ends with broadcast.ErrHubStopped. It is safe to call more
+// than once, and does nothing if the hub was never started.
+func (s *Services) StopHub() {
+	if s.stopHub != nil {
+		s.stopHub()
+	}
+}
+
+// Close stops background work started by New and StartHub. It does not close DB or Queue;
 // whoever opened them closes them.
 func (s *Services) Close() {
 	for _, c := range s.closers {

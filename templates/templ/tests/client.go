@@ -2,6 +2,7 @@ package tests
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -79,6 +80,12 @@ func New(t *testing.T, opts ...Option) *Client {
 	log := slog.New(slog.NewTextHandler(t.Output(), &slog.HandlerOptions{Level: slog.LevelWarn}))
 	s := services.New(Config(), pool, queue, log, services.WithSessionCleanup(0))
 	t.Cleanup(s.Close)
+	// Registered after DB(t), so the hub stops before the tables are truncated.
+	hubCtx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	if err := s.StartHub(hubCtx); err != nil {
+		t.Fatalf("broadcast hub: %v", err)
+	}
 	for _, o := range opts {
 		o(s)
 	}
@@ -98,6 +105,10 @@ func New(t *testing.T, opts ...Option) *Client {
 		loginAs: &sync.Once{},
 	}
 }
+
+// StopHub stops the client's broadcast hub and waits for it, ending every
+// open subscription (and so every stream). Safe to call more than once.
+func (c *Client) StopHub() { c.svc.StopHub() }
 
 // Echo returns the server, e.g. to add a route a test needs.
 func (c *Client) Echo() *echo.Echo { return c.e }
