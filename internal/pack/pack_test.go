@@ -18,6 +18,8 @@ func makeTree(t *testing.T) string {
 	files := []string{
 		"go.mod", ".gitignore", "main.go", "x_templ.go", "node_modules/a.js",
 		"public/build/.gitkeep", "public/build/app.js", ".env",
+		"public/hot", "public/app.css", ".git/HEAD", "tmp/main", "storage/framework/air.log",
+		"storage/framework/air-queue/main", "storage/framework/keep.txt",
 	}
 	for _, f := range files {
 		p := filepath.Join(dir, filepath.FromSlash(f))
@@ -83,7 +85,10 @@ func TestPackExcludes(t *testing.T) {
 	for _, h := range hs {
 		got = append(got, h.Name)
 	}
-	want := []string{".gitignore", "go.mod", "main.go", "public/", "public/build/", "public/build/.gitkeep"}
+	want := []string{
+		".gitignore", "go.mod", "main.go", "public/", "public/app.css", "public/build/",
+		"public/build/.gitkeep", "storage/", "storage/framework/", "storage/framework/keep.txt",
+	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v want %v", got, want)
 	}
