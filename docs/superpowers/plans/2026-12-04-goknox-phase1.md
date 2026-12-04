@@ -49,6 +49,15 @@
 - The test DB is `TEST_DATABASE_URL`, defaulting to `postgres://postgres:postgres@localhost:54329/app_test?sslmode=disable`.
 - Compose publishes Postgres on host port `54329`.
 - DB tests never call `t.Parallel()`. Run them with `go test -p 1 ./...`.
+- **Database name and port:**
+  - The dev DB is named `app` (`POSTGRES_DB=app`).
+  - The host port is always `${DB_PORT:-54329}`.
+  - e2e uses `DB_PORT=54339` and its own compose project.
+  - Inside compose, services get an explicit `environment: DATABASE_URL: postgres://postgres:postgres@db:5432/app?sslmode=disable`, which overrides the localhost value in `.env`.
+- **Test packages:** any test that uses `tests.DB` or `tests.New` lives in an external `_test` package (`package database_test`, `models_test`, `jobs_test`, `commands_test`), because `tests` imports `database` and `bootstrap`.
+- **API call shapes:** the shapes written here for River, rivertest, Goose's `lock` package, `pgx/v5/stdlib`, scs/pgxstore and Echo route listing state intent. Check each against the module cache after `go get`. The test assertions are binding; the call shapes are not.
+- **Go version:** after `go mod tidy`, check the `go` line in go.mod. If a dependency raises it above 1.26, raise the Dockerfile and CI Go versions to match.
+- **Lockfile:** `package-lock.json` is committed, because the Dockerfile runs `npm ci`.
 
 **Process**
 - Commits are conventional and end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
@@ -58,7 +67,7 @@
 ## Review Focus
 
 1. **`goknox new` into an existing non-empty directory.** Expect a refusal with `target "<dir>" exists and is not empty` and no files written. Test in Task 3.
-2. **`--module` with an invalid path** (`"My App"`, `""`, `"foo bar/baz"`). Expect an error before anything is written. Validate with `golang.org/x/mod/module.CheckPath`. Test in Task 1.
+2. **`--module` with an invalid path** (`"My App"`, `""`, `"foo bar/baz"`). Expect an error before anything is written. Validate with `golang.org/x/mod/module.CheckImportPath`. Plain `CheckPath` rejects dotless paths such as `shop`. Test in Task 1.
 3. **`"app/` text outside import declarations.** A string literal like `"app/readme"` or a comment must stay as it is. Only import specs and the `go.mod` module line change. Test in Task 3.
 4. **`serve` with no built assets** (no `public/build/manifest.json`, no `public/hot`). The page still renders with HTTP 200, the asset tags are left out, and one warning is logged. It must not panic. Test in Task 5.
 5. **Postgres unreachable at startup.** `serve`, `migrate` and `queue:work` exit non-zero within 10s with an error that contains `connect to database`. They must not hang. Test in Task 4.
@@ -103,10 +112,11 @@ Makefile  .github/workflows/ci.yml  README.md
   - `Proxy:"nginx"` → error `proxy "nginx" arrives in phase 4`.
   - `Deploy:"k8s"`, `"aws"`, `"cloudflare"` → error `deploy "<v>" arrives in phase 4`.
   - `UI:"vue"` → error containing `unknown ui`.
+  - `{Dir:"/tmp/goknox-smoke"}` → valid, with Module `goknox-smoke`.
   - Module `"My App"` and `"foo bar/baz"` → error containing `invalid module path`.
   - `Dir:""` → error `target directory required`.
 - [ ] **Step 2:** Run `go test ./internal/generate/ -run TestValidate`. Expect FAIL (undefined: Options).
-- [ ] **Step 3: Implement `Validate`.** Use `module.CheckPath` from `golang.org/x/mod/module`. Write `main.go`, which calls `generate.Run(opts)` (stubbed to return `nil` until Task 3).
+- [ ] **Step 3: Implement `Validate`.** Use `module.CheckImportPath` from `golang.org/x/mod/module` (it accepts `shop`). Write `main.go`, which calls `generate.Run(opts)` (stubbed to return `nil` until Task 3).
 - [ ] **Step 4:** Run `go test ./internal/generate/`. Expect PASS. Also `go run ./cmd/goknox new x --ui inertia` must exit 1 with the phase-3 message.
 - [ ] **Step 5:** Commit `feat(cli): goknox new flags and validation`.
 
@@ -123,7 +133,7 @@ Makefile  .github/workflows/ci.yml  README.md
   func Pack(srcDir string, w io.Writer, exclude func(rel string, isDir bool) bool) error
   func DefaultExclude(rel string, isDir bool) bool
   //   true for: node_modules/, tmp/, .git/, storage/framework/air*, *_templ.go, .env,
-  //   public/build/* except public/build/.gitkeep
+  //   public/build/* except public/build/.gitkeep, public/hot
 
   // assets
   //go:generate go run ../pack/cmd -src ../../templates/templ -out templ.tar.gz
@@ -252,7 +262,7 @@ All of Tasks 4–10 work in `templates/templ/` (module `app`). Run commands from
 - [ ] **Step 2:** Run `go test ./commands/ ./database/`. Expect FAIL.
 - [ ] **Step 3: Implement.** `main.go` does three things:
   1. Builds `signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)`.
-  2. Calls `bootstrap.Commands(cfg)` (Task 6). Until Task 6 exists, call a local `[]commands.Command{&commands.Inspire{}}`.
+  2. Calls `bootstrap.Commands(cfg)` (Task 7). Until Task 7 exists, call a local `[]commands.Command{&commands.Inspire{}}`.
   3. Calls `Dispatch`, and on error prints it to stderr and exits 1.
 - [ ] **Step 4:** Run `go test ./commands/ ./database/` and `go run . inspire`. Expect PASS and one printed quote.
 - [ ] **Step 5:** Commit `feat(templ): config, command dispatch, db connect`.
@@ -306,6 +316,7 @@ All of Tasks 4–10 work in `templates/templ/` (module `app`). Run commands from
 
   // database
   func Migrate(ctx context.Context, pool *pgxpool.Pool) error
+  //   holds ONE session advisory lock (pg_advisory_lock(hashtext('goknox-migrate')) on a dedicated pool conn) around both steps below; released in defer
   //   goose.NewProvider(goose.DialectPostgres, stdlib.OpenDBFromPool(pool), migrations.FS,
   //     goose.WithSessionLocker(lock.NewPostgresSessionLocker())) → Up;
   //   then rivermigrate.New(riverpgxv5.New(pool), nil).Migrate(ctx, rivermigrate.DirectionUp, nil)
@@ -341,7 +352,7 @@ All of Tasks 4–10 work in `templates/templ/` (module `app`). Run commands from
 - `make:migration <name>` writes `database/migrations/<UTC yyyymmddhhmmss>_<snake_name>.sql` with `-- +goose Up` / `-- +goose Down` stubs. It refuses names that don't match `^[a-z][a-z0-9_]*$`.
 - `db:seed [name]` runs every seeder, or only the named one.
 
-- [ ] **Step 0:** Start a DB with `docker run -d --name goknox-pg -e POSTGRES_PASSWORD=postgres -p 54329:5432 postgres:18`, or use compose once Task 9 exists.
+- [ ] **Step 0:** Start a DB with `docker run -d --name goknox-pg -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=app -p 54329:5432 postgres:18`, or use compose once Task 9 exists.
 - [ ] **Step 1: Write failing tests.**
   - `TestMigrateIdempotent`: run `Migrate` twice; no error; `users`, `sessions` and `river_job` exist (`to_regclass`).
   - `TestMigrateConcurrent`: two goroutines call `Migrate`; both return nil.
@@ -514,11 +525,11 @@ All of Tasks 4–10 work in `templates/templ/` (module `app`). Run commands from
 - Stage `run` (`gcr.io/distroless/static-debian12:nonroot`): `ENTRYPOINT ["/app"]`, `CMD ["serve"]`, `EXPOSE 8080`.
 
 **`compose.yaml`**
-- `db` (postgres:18, `54329:5432`, volume, healthcheck `pg_isready`).
+- `db` (postgres:18, `POSTGRES_DB=app`, `${DB_PORT:-54329}:5432`, volume, healthcheck `pg_isready`). Stop the Task 6 `goknox-pg` container first, because both use 54329.
 - `migrate` (image `app`, `command: ["migrate"]`, depends on db healthy).
 - `app` (`command: ["serve"]`, depends on migrate completed, `8080:8080`).
 - `worker` (`command: ["queue:work"]`).
-- All read `env_file: .env` with `DATABASE_URL` pointed at `db:5432`.
+- All read `env_file: .env` and set `environment: DATABASE_URL` to `db:5432` (see Global Constraints).
 
 **Caddy overlay**
 - `Caddyfile`: `{$APP_DOMAIN:localhost} { encode zstd gzip; reverse_proxy app:8080; import /etc/caddy/tls.caddy }`.
@@ -559,7 +570,7 @@ All of Tasks 4–10 work in `templates/templ/` (module `app`). Run commands from
   1. Build `goknox` into `$TMP`.
   2. `goknox new $TMP/shop --module example.com/shop --ui templ --proxy caddy --deploy hetzner`.
   3. `grep -r '"app/' $TMP/shop --include='*.go' --include='*.templ'` must find nothing.
-  4. `docker compose up -d db` (in `$TMP/shop`, using a unique project name `-p goknox-e2e`).
+  4. `DB_PORT=54339 docker compose -p goknox-e2e up -d db` (in `$TMP/shop`). Later steps export `DATABASE_URL` and `TEST_DATABASE_URL` on port 54339.
   5. `go tool templ generate`
   6. `npm install && npx vp build`
   7. `go vet ./...`
@@ -569,7 +580,7 @@ All of Tasks 4–10 work in `templates/templ/` (module `app`). Run commands from
   11. `TEST_DATABASE_URL=… go test -p 1 ./...`
   12. `docker build .`
   13. Teardown in a `trap` (`docker compose -p goknox-e2e down -v`).
-- **CI** (`ubuntu-latest`, with a postgres:18 service on port 54329 and `setup-go` 1.26 + `setup-node` 24): `make test`, `make ref-test`, `make pack && git diff --exit-code internal/assets`, `make e2e`.
+- **CI** (`ubuntu-latest`, with no postgres service (e2e and ref-test bring up their own via compose on separate ports; ref-test uses `DB_PORT=54329`) and `setup-go` 1.26 + `setup-node` 24): `make test`, `make ref-test`, `make pack && git diff --exit-code internal/assets`, `make e2e`.
 
 - [ ] **Step 1:** Run `make pack && git status --short internal/assets`. Expect the archives updated. Run `make pack` again and `git diff --stat` shows no change (reproducible).
 - [ ] **Step 2:** Run `make test ref-test`. Expect PASS.
