@@ -1,0 +1,86 @@
+package feature_test
+
+import (
+	"context"
+	"net/url"
+	"strings"
+	"testing"
+
+	"app/models"
+	"app/tests"
+)
+
+func validRegister() url.Values {
+	return url.Values{
+		"name":                  {"Ada Lovelace"},
+		"email":                 {"  Ada@Example.COM "},
+		"password":              {"correct horse"},
+		"password_confirmation": {"correct horse"},
+	}
+}
+
+func TestRegisterCreatesUserAndLogsIn(t *testing.T) {
+	c := tests.New(t)
+	assertRedirect(t, c.PostForm("/register", validRegister()), "/dashboard")
+	c.Get("/dashboard").AssertOK().AssertSee("Ada Lovelace").AssertSee("Welcome!")
+
+	u, err := models.FindUserByEmail(context.Background(), tests.DB(t), "ada@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.Email != "ada@example.com" {
+		t.Fatalf("email stored as %q", u.Email)
+	}
+}
+
+func TestRegisterValidation(t *testing.T) {
+	cases := []struct {
+		name   string
+		mutate func(v url.Values)
+		want   string
+	}{
+		{"missing name", func(v url.Values) { v.Set("name", "") }, "The name field is required."},
+		{"bad email", func(v url.Values) { v.Set("email", "nope") }, "The email must be a valid email address."},
+		{"short password", func(v url.Values) { v.Set("password", "short"); v.Set("password_confirmation", "short") }, "The password must be at least 8 characters."},
+		{"mismatch", func(v url.Values) { v.Set("password_confirmation", "different one") }, "The password confirmation does not match."},
+		{"73 bytes", func(v url.Values) {
+			p := strings.Repeat("a", 73)
+			v.Set("password", p)
+			v.Set("password_confirmation", p)
+		}, "The password must not be greater than 72 bytes."},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c := tests.New(t)
+			v := validRegister()
+			tc.mutate(v)
+			r := c.PostForm("/register", v).AssertStatus(422).AssertSee(tc.want).AssertDontSee(v.Get("password"))
+			if v.Get("name") != "" {
+				r.AssertSee("Ada Lovelace")
+			}
+		})
+	}
+}
+
+func TestRegisterDuplicateEmailAnyCase(t *testing.T) {
+	c := tests.New(t)
+	createUser(t, func(u *models.User) { u.Email = "foo@example.com" })
+	v := validRegister()
+	v.Set("email", "Foo@Example.COM")
+	c.PostForm("/register", v).AssertStatus(422).AssertSee("has already been taken")
+}
+
+func TestGuestPagesRedirectUsers(t *testing.T) {
+	c := tests.New(t)
+	tests.LoginAs(c, createUser(t), false)
+	assertRedirect(t, c.Get("/login"), "/dashboard")
+	assertRedirect(t, c.Get("/register"), "/dashboard")
+}
+
+func TestRegisterRateLimited(t *testing.T) {
+	c := tests.New(t)
+	for i := 0; i < 10; i++ {
+		c.PostForm("/register", url.Values{}).AssertStatus(422)
+	}
+	c.PostForm("/register", url.Values{}).AssertStatus(429)
+}

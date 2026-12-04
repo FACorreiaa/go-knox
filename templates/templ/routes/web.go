@@ -3,10 +3,15 @@ package routes
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/labstack/echo/v5"
 
+	authhandlers "app/handlers/auth"
+	"app/handlers/dashboard"
 	"app/handlers/welcome"
+	"app/internal/auth"
+	"app/internal/web"
 	"app/public"
 	"app/services"
 )
@@ -15,6 +20,20 @@ import (
 func Web(e *echo.Echo, s *services.Services) {
 	e.GET("/", welcome.Show(s))
 	e.POST("/welcome/ping", welcome.Ping(s))
+
+	// Throttle stores are created here, so each server has its own counters.
+	// Middleware is attached per route, not through an empty-prefix group:
+	// Echo would run a group's middleware on unmatched paths too, turning
+	// 404s into redirects.
+	guest := auth.RequireGuest()
+	e.GET("/register", authhandlers.ShowRegister(s), guest)
+	e.POST("/register", authhandlers.Register(s), guest, web.Throttle(10, time.Hour, web.KeyIP))
+	e.GET("/login", authhandlers.ShowLogin(s), guest)
+	e.POST("/login", authhandlers.Login(s), guest, web.Throttle(5, time.Minute, web.KeyIPEmail))
+
+	authed := auth.RequireAuth(s.Sessions)
+	e.POST("/logout", authhandlers.Logout(s), authed)
+	e.GET("/dashboard", dashboard.Show(s), authed) // Task 6 adds RequireVerified
 
 	e.GET("/up", func(c *echo.Context) error { return c.String(http.StatusOK, "ok") })
 

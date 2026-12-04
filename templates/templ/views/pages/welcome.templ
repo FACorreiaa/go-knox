@@ -21,6 +21,12 @@ templ Welcome(p layouts.Page) {
 				</button>
 				<p id="pong" class="text-sm text-gray-500">No reply yet.</p>
 			</section>
+			if p.User == nil {
+				<section class="flex gap-4 text-sm">
+					<a href="/login" class="font-medium text-indigo-600 hover:text-indigo-500">Log in</a>
+					<a href="/register" class="font-medium text-indigo-600 hover:text-indigo-500">Register</a>
+				</section>
+			}
 			<section x-data="{ open: false }" class="rounded-lg border border-gray-200 bg-white">
 				<button
 					type="button"

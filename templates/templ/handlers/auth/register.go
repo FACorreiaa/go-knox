@@ -1,0 +1,75 @@
+// Package auth serves registration, login and logout.
+package auth
+
+import (
+	"errors"
+	"net/http"
+	"strings"
+
+	"github.com/labstack/echo/v5"
+
+	"app/internal/auth"
+	"app/internal/web"
+	"app/models"
+	"app/services"
+	authviews "app/views/auth"
+)
+
+// ShowRegister renders the registration form.
+func ShowRegister(s *services.Services) echo.HandlerFunc {
+	return func(c *echo.Context) error {
+		return web.Render(c, http.StatusOK, authviews.Register(web.NewPage(c, s, "Register"), "", "", nil))
+	}
+}
+
+// Register validates the form, creates the user and logs them in.
+func Register(s *services.Services) echo.HandlerFunc {
+	return func(c *echo.Context) error {
+		name := strings.TrimSpace(c.FormValue("name"))
+		email := strings.ToLower(strings.TrimSpace(c.FormValue("email")))
+		password := c.FormValue("password")
+
+		errs := authviews.FormErrors{}
+		if name == "" {
+			errs["name"] = "The name field is required."
+		}
+		switch {
+		case email == "":
+			errs["email"] = "The email field is required."
+		case !strings.Contains(email, "@"):
+			errs["email"] = "The email must be a valid email address."
+		case len(email) > 255:
+			errs["email"] = "The email must not be greater than 255 characters."
+		}
+		switch {
+		case len(password) < 8:
+			errs["password"] = "The password must be at least 8 characters."
+		case len(password) > 72:
+			errs["password"] = "The password must not be greater than 72 bytes."
+		case password != c.FormValue("password_confirmation"):
+			errs["password"] = "The password confirmation does not match."
+		}
+
+		ctx := c.Request().Context()
+		if len(errs) == 0 {
+			hash, err := auth.HashPassword(password)
+			if err != nil {
+				return err
+			}
+			u := &models.User{Name: name, Email: email, Password: hash}
+			switch err := models.CreateUser(ctx, s.DB, u); {
+			case errors.Is(err, models.ErrEmailTaken):
+				errs["email"] = "The email has already been taken."
+			case err != nil:
+				return err
+			default:
+				if err := auth.Login(ctx, s.Sessions, u, false, s.Config.SessionRememberLifetime); err != nil {
+					return err
+				}
+				web.Flash(c, s.Sessions, "success", "Welcome!")
+				return c.Redirect(http.StatusSeeOther, "/dashboard")
+			}
+		}
+		return web.Render(c, http.StatusUnprocessableEntity, authviews.Register(web.NewPage(c, s, "Register"), name, email, errs))
+	}
+}

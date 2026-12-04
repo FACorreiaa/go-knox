@@ -1,0 +1,14 @@
+package pages
+
+import "app/views/layouts"
+
+templ Dashboard(p layouts.Page) {
+	@layouts.App(p) {
+		<main class="mx-auto flex w-full flex-1 max-w-2xl flex-col gap-4 px-6 py-16">
+			<h1 class="text-3xl font-semibold tracking-tight">Dashboard</h1>
+			if p.User != nil {
+				<p class="text-gray-600">Signed in as { p.User.Name } ({ p.User.Email }).</p>
+			}
+		</main>
+	}
+}
