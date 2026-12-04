@@ -12,6 +12,13 @@ This guide assumes the Caddy proxy overlay (`Caddyfile`, `compose.caddy.yaml`, `
    - `APP_ENV=production` (Secure cookies; the app must then be reached over HTTPS)
    - `APP_DOMAIN=app.example.com` (the Caddy site address)
    - `APP_URL=https://app.example.com`
+   - `APP_KEY`: required outside local. Generate it with `docker compose run --rm app key:generate` and paste the output into `.env`. It signs verification and reset links; changing it invalidates links already sent.
+   - Mail: set real `MAIL_MAILER=smtp`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_ENCRYPTION` and `MAIL_FROM_ADDRESS`, and set `COMPOSE_MAIL_HOST` to the same SMTP host (compose points `MAIL_HOST` at the `mailpit` service unless `COMPOSE_MAIL_HOST` is set). Never use `MAIL_MAILER=log` in production: it logs message bodies including links. Mailpit is a dev tool and starts by default, so keep it from starting with a `compose.override.yaml`:
+     ```yaml
+     services:
+       mailpit:
+         profiles: ["disabled"]
+     ```
    - `POSTGRES_PASSWORD`: a strong password for the compose `db` service, set **before the first start**: Postgres only reads it when the data directory is empty. On an existing volume change it with `ALTER USER postgres PASSWORD '...'` (or recreate the volume). The app's in-container `DATABASE_URL` is built from it.
    - External or managed Postgres: set `COMPOSE_DATABASE_URL` (compose overrides `DATABASE_URL` with it). The `db` service still starts, unused, because `migrate` depends on it; to drop it, add an override file that removes `db` and resets `migrate`'s `depends_on`. The plain `DATABASE_URL` in `.env` is only for host-side tools.
    - `TRUSTED_PROXIES`: leave unset. It defaults to the compose network (`172.28.0.0/24`, fixed in `compose.caddy.yaml`), i.e. Caddy only. Caddy trusts the Cloudflare ranges in `caddy/cloudflare.caddy` resolves the client IP from `CF-Connecting-IP`, and the Caddyfile sends exactly that IP to the app (`header_up X-Forwarded-For {client_ip}`). Trusting Cloudflare ranges in the app itself would be useless. Refresh `caddy/cloudflare.caddy` from https://www.cloudflare.com/ips-v4 and https://www.cloudflare.com/ips-v6 now and then.

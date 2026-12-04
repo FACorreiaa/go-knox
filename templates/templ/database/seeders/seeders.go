@@ -4,6 +4,7 @@ package seeders
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -21,7 +22,7 @@ var All = []Seeder{
 	{Name: "database", Run: database},
 }
 
-// database creates the default test user. It is safe to run repeatedly.
+// database creates the default verified test user (password `password`, from the factory). It is safe to run repeatedly.
 func database(ctx context.Context, db *pgxpool.Pool) error {
 	_, err := models.FindUserByEmail(ctx, db, "test@example.com")
 	if err == nil {
@@ -33,6 +34,8 @@ func database(ctx context.Context, db *pgxpool.Pool) error {
 	_, err = factories.CreateUser(ctx, db, func(u *models.User) {
 		u.Name = "Test User"
 		u.Email = "test@example.com"
+		now := time.Now()
+		u.EmailVerifiedAt = &now
 	})
 	return err
 }

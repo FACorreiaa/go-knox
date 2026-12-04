@@ -14,15 +14,17 @@ A server-rendered app: Echo v5 routes, templ views, htmx + Alpine on the page, V
 - `jobs/` — River job args and workers; `jobs.All` lists every worker.
 - `commands/` — CLI commands and `commands.Schedule` (periodic jobs).
 - `database/` — `migrations/` (goose SQL), `seeders/` (`seeders.All`), `factories/`.
-- `internal/` — `web` (render, flash, error handler), `vite` (asset tags), `quotes`.
+- `internal/` — `web` (render, flash, session, rate limits, error handler), `auth` (login, guards, tokens), `mail` (mailers), `signed` (signed URLs), `vite` (asset tags), `quotes`.
+- `policies/` — authorization rules (`policies.ErrForbidden` renders as 403).
+- `views/mail/` — templ templates for outgoing mail.
 - `tests/` — helpers (`tests.New`, `tests.DB`) and `tests/feature/` HTTP tests.
 
 ## Commands
 
 Run with `go run . <command>` or `/app <command>` in the image. No argument means `serve`.
 
-- `serve`, `queue:work`, `migrate`, `migrate:fresh`, `db:seed`, `make:migration <name>`, `route:list`, `inspire`, `list`.
-- Dev loop: `npm run dev` (server and queue under air, plus Vite). Needs Postgres: `docker compose up -d db`.
+- `serve`, `queue:work`, `migrate`, `migrate:fresh`, `db:seed`, `make:migration <name>`, `route:list`, `key:generate`, `token:create`, `token:prune`, `inspire`, `list`.
+- Dev loop: `npm run dev` (server and queue under air, plus Vite). Needs Postgres and Mailpit: `docker compose up -d db mailpit` (Mailpit UI: http://localhost:8025). `db:seed` creates `test@example.com` / `password`, already verified.
 - After editing any `.templ` file run `go tool templ generate`. Builds and tests fail on stale or missing `*_templ.go`.
 - Tests: `go test -p 1 ./...`. Vet: `go vet ./...`. Frontend: `npm run check`, `npm run types:check`, `npm run build`.
 
@@ -32,6 +34,11 @@ Run with `go run . <command>` or `/app <command>` in the image. No argument mean
 - Nothing registers itself. Every route, job, command, seeder and migration is listed by hand in an explicit list. No reflection, no `init()` registries.
 - Check sibling files first and match them. Keep functions short and names domain-oriented; comment only a non-obvious why.
 - `APP_ENV` defaults to `local` (cookies not Secure). The Docker image sets `APP_ENV=production`, which needs HTTPS.
+- `APP_KEY` signs URLs (verification and reset links) and is required when `APP_ENV` is not `local`. Generate one with `go run . key:generate` (or `docker compose run --rm app key:generate`) and paste it into `.env`. The image sets `APP_ENV=production`, so any container run outside compose needs `APP_KEY`.
+- `MAIL_MAILER=log` logs full message bodies, including verification and reset links. Use it for development only.
+- Rate limits (`web.Throttle`) are per instance and held in memory: they reset on restart and are not shared between replicas.
+- `/api` uses bearer tokens (`token:create`, `POST /api/tokens`), not sessions or CSRF. Browser routes use the session and CSRF.
+- New pages' `<main>` use `w-full flex-1`: the layout body is a flex column.
 
 ## How to add things
 
@@ -40,6 +47,9 @@ Run with `go run . <command>` or `/app <command>` in the image. No argument mean
 - **Job**: add an args type (`Kind()`) and a worker in `jobs/`, then add `river.AddWorker(...)` in `jobs.All`. For a periodic job also add it to `commands.Schedule`. Enqueue with `s.Queue.Insert`.
 - **Command**: implement `commands.Command` (`Name`, `Description`, `Run`) in `commands/`, then add it to `bootstrap.Commands`.
 - **Seeder**: add a `seeders.Seeder` to `seeders.All`. Seeders must be safe to run repeatedly.
+- **Guarded route**: attach guards per route in `routes.Web`: `auth.RequireAuth(s.Sessions)` for signed-in users, `auth.RequireVerified()` after it for verified emails, `auth.RequireGuest()` for login-style pages. For rate limits add `web.Throttle(limit, per, key)`. In `routes.API` use `auth.RequireToken(s.DB)`.
+- **Mail**: add a templ template in `views/mail/`, then a job in `jobs/` (args plus worker, registered in `jobs.All`) that builds a `mail.Message` and calls `Deps.Mailer.Send`. Handlers only enqueue the job; mail is never sent inline in a request.
+- **Policy**: add a function to `policies/` returning nil or `policies.ErrForbidden`, and call it from the handler: `if err := policies.UpdateUser(ctx, actor, target); err != nil { return err }`.
 - **View**: add a `.templ` file, run `go tool templ generate`, render with `web.Render`.
 
 ## Testing
