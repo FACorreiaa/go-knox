@@ -28,7 +28,7 @@ func NewServer(s *services.Services) *echo.Echo {
 
 	e.Use(middleware.Recover())
 	e.Use(middleware.RequestLogger())
-	e.Use(skip(stateless, echo.WrapMiddleware(s.Sessions.LoadAndSave)))
+	e.Use(skip(stateless, web.Sessions(s.Sessions)))
 	e.Use(middleware.CSRFWithConfig(middleware.CSRFConfig{
 		Skipper:        stateless,
 		TokenLookup:    "header:X-CSRF-Token,form:_csrf",

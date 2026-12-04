@@ -159,6 +159,17 @@ type Response struct {
 	Body   string
 }
 
+// Cookies returns the cookies named name that the response sets.
+func (r *Response) Cookies(name string) []*http.Cookie {
+	var out []*http.Cookie
+	for _, ck := range (&http.Response{Header: r.Header}).Cookies() {
+		if ck.Name == name {
+			out = append(out, ck)
+		}
+	}
+	return out
+}
+
 func (r *Response) AssertOK() *Response {
 	r.t.Helper()
 	return r.AssertStatus(http.StatusOK)

@@ -71,10 +71,6 @@ func New(cfg config.Config, db *pgxpool.Pool, queue *river.Client[pgx.Tx], log *
 	s.Sessions.Cookie.HttpOnly = true
 	s.Sessions.Cookie.Secure = !cfg.IsLocal()
 	s.Sessions.Cookie.SameSite = http.SameSiteLaxMode
-	s.Sessions.ErrorFunc = func(w http.ResponseWriter, _ *http.Request, err error) {
-		log.Error("session", "error", err)
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
-	}
 	if db == nil {
 		s.Sessions.Store = memstore.NewWithCleanupInterval(0)
 	} else {
