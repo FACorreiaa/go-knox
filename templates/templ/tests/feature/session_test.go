@@ -108,3 +108,31 @@ func TestSessionCommitErrorRendersThroughErrorHandler(t *testing.T) {
 		t.Fatalf("session Set-Cookie after failed commit: %q", res.Header.Values("Set-Cookie"))
 	}
 }
+
+// A commit that fails while the handler's response is being written turns it
+// into a 500: no session cookie, and no redirect to a page that needs the session.
+func TestSessionCommitErrorAfterWriteIsServerError(t *testing.T) {
+	var s *services.Services
+	c := tests.New(t, tests.WithServices(func(sv *services.Services) {
+		s = sv
+		s.Sessions.Store = failingStore{}
+	}))
+	c.Echo().GET("/test/put-then-redirect", func(c *echo.Context) error {
+		s.Sessions.Put(c.Request().Context(), "k", "v")
+		return c.Redirect(http.StatusSeeOther, "/dashboard")
+	})
+	c.Echo().GET("/test/put-then-string", func(c *echo.Context) error {
+		s.Sessions.Put(c.Request().Context(), "k", "v")
+		return c.String(http.StatusOK, "ok")
+	})
+
+	for _, path := range []string{"/test/put-then-redirect", "/test/put-then-string"} {
+		res := c.Get(path).AssertStatus(http.StatusInternalServerError)
+		if cks := res.Cookies("session"); len(cks) != 0 {
+			t.Fatalf("%s: session Set-Cookie after failed commit: %q", path, res.Header.Values("Set-Cookie"))
+		}
+		if loc := res.Header.Get("Location"); loc != "" {
+			t.Fatalf("%s: Location = %q after failed commit", path, loc)
+		}
+	}
+}
