@@ -1,0 +1,8 @@
+/.env
+/node_modules/
+/tmp/
+*_templ.go
+/public/build/*
+!/public/build/.gitkeep
+/public/hot
+/deploy/certs/*.pem
