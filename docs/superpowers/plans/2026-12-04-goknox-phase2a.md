@@ -303,7 +303,7 @@ func TestDrainJobsRunsInsertedJobs(t *testing.T) // insert jobs.ExampleArgs via 
 ### Task 4: Auth core: schema, models, login/logout, middleware, layout
 
 **Files:**
-- Create: `database/migrations/20261204000002_auth.sql`, `internal/auth/auth.go`, `internal/auth/middleware.go`
+- Create: `database/migrations/20261204000002_auth.sql`, `internal/auth/auth.go`, `internal/auth/middleware.go`, `policies/policies.go`
 - Modify:
   - `models/user.go`
   - `config/config.go` (`SessionRememberLifetime`)
@@ -312,7 +312,7 @@ func TestDrainJobsRunsInsertedJobs(t *testing.T) // insert jobs.ExampleArgs via 
   - `views/layouts/app.templ` (`Page.User *models.User`, nav)
   - `bootstrap/app.go` (`auth.LoadUser` after sessions, skipped by `stateless`)
   - `tests/tests.go` (`Config()` gets `SessionRememberLifetime: 720h`)
-- Test: `internal/auth/auth_test.go`, `tests/feature/auth_middleware_test.go`
+- Test: `internal/auth/auth_test.go`, `tests/feature/auth_middleware_test.go`, `policies/policies_test.go`
 
 **Interfaces:**
 - **Migration:**
@@ -344,6 +344,10 @@ func TestDrainJobsRunsInsertedJobs(t *testing.T) // insert jobs.ExampleArgs via 
     - `RequireVerified()`:
       - Unverified + JSON → 403.
       - Unverified otherwise → 303 to `/verify-email`.
+- **`policies`:**
+  - `var ErrForbidden = errors.New("forbidden")`.
+  - Example: `func UpdateUser(ctx context.Context, actor, target *models.User) error` returns nil iff `actor.ID == target.ID`, else `ErrForbidden`.
+  - `web.ErrorHandler` (`internal/web/errors.go`) maps `errors.Is(err, policies.ErrForbidden)` to 403.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -357,7 +361,7 @@ func TestIntendedRejectsOffsiteTargets(t *testing.T)
 
 // tests/feature/auth_middleware_test.go — register test routes on c.Echo() behind the middlewares
 func TestRequireAuthRedirectsGuestAndRemembersQuery(t *testing.T)
-// GET /test/private?a=1 → 303 Location "/login"; after tests.LoginAs(c, u), a GET to /test/intended (handler returns auth.Intended(...,"/x")) → "/test/private?a=1"
+// GET /test/private?a=1 → 303 Location "/login"; after tests.LoginAs(c, u, false), a GET to /test/intended (handler returns auth.Intended(...,"/x")) → "/test/private?a=1"
 func TestRequireAuthJSONGives401(t *testing.T)
 func TestRequireGuestRedirectsUser(t *testing.T)
 func TestRequireVerifiedRedirectsUnverified(t *testing.T)       // → 303 /verify-email
@@ -366,6 +370,8 @@ func TestLoginRememberMeExtendsServerDeadline(t *testing.T)
 // LoginAs(c, u, remember=true): session cookie has MaxAge > 29 days AND sessions.expiry > now()+29 days.
 // LoginAs(..., false): cookie has no Expires/MaxAge AND sessions.expiry <= now()+SESSION_LIFETIME+1m.
 func TestLogoutExpiresCookieAndDeletesSession(t *testing.T)
+func TestUpdateUserPolicy(t *testing.T)                        // policies_test.go: self → nil; other → ErrForbidden
+func TestForbiddenPolicyErrorRenders403(t *testing.T)          // test route returns policies.ErrForbidden → 403
 ```
 
 `tests.LoginAs(c *Client, u *models.User, remember bool)` is a test helper (add it to `tests/tests.go`). It registers, once per client, a test-only route `POST /test/login-as/:id` on `c.Echo()` that calls `auth.Login`, and posts to it. Task 5 tests use the real `/login`.
