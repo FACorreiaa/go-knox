@@ -8,6 +8,7 @@ Go + Echo + templ + htmx/Alpine + Tailwind (Vite+) on Postgres, with River queue
 cp .env.example .env
 docker compose up -d db        # Postgres on localhost:54329
 npm install
+go tool templ generate         # writes the *_templ.go files
 go run . migrate
 npm run dev                    # server, queue worker and Vite
 ```
@@ -30,4 +31,4 @@ Tear down with `docker compose down -v` (`-v` also deletes the database volume).
 
 ## Configuration
 
-See `.env.example`: `APP_NAME`, `APP_ENV`, `APP_URL`, `APP_ADDR`, `POSTGRES_PASSWORD`, `DATABASE_URL`, `SESSION_LIFETIME`, `TRUSTED_PROXIES`, `VITE_DEV_URL`, `DB_PORT`, `LOG_LEVEL`.
+See `.env.example`: `APP_NAME`, `APP_ENV`, `APP_URL`, `APP_ADDR`, `POSTGRES_PASSWORD`, `DATABASE_URL`, `SESSION_LIFETIME`, `TRUSTED_PROXIES`, `DB_PORT`, `LOG_LEVEL` (`debug`, `info`, `warn` or `error`; default `info`).

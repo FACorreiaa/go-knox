@@ -1,6 +1,6 @@
 # Go + Echo + templ + Postgres app
 
-A server-rendered app: Echo v5 routes, templ views, htmx + Alpine on the page, Vite (Vite+) for CSS/JS, Postgres via pgx, goose migrations and River for background jobs. Module name is `app`.
+A server-rendered app: Echo v5 routes, templ views, htmx + Alpine on the page, Vite (Vite+) for CSS/JS, Postgres via pgx, goose migrations and River for background jobs. The module path is in `go.mod`; internal imports use it as their prefix (e.g. `<module>/models`).
 
 ## Layout
 
@@ -44,7 +44,7 @@ Run with `go run . <command>` or `/app <command>` in the image. No argument mean
 
 ## Testing
 
-- DB tests use `tests.DB(t)` (pool on `TEST_DATABASE_URL`, default `postgres://postgres:postgres@localhost:54329/app_test?sslmode=disable`; tables are truncated after each test) and HTTP tests use `tests.New(t)` (see `tests/feature`).
+- DB tests use `tests.DB(t)` (pool on `TEST_DATABASE_URL`, default `postgres://postgres:postgres@localhost:54329/app_test?sslmode=disable`; after each test every table except `goose_db_version` and `river_migration` is truncated) and HTTP tests use `tests.New(t)` (see `tests/feature`).
 - Run `go test -p 1 ./...` so packages do not share the test database concurrently.
 - Never call `t.Parallel()` in a test that touches the database.
 - Never hard-code IDs; create rows with `database/factories` and use the returned values.

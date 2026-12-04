@@ -2,8 +2,9 @@
 #   cp .env.example .env && docker compose up -d --build
 # Inside compose DATABASE_URL points at the db service, not localhost.
 
+# No image: tag, so compose names the images after the project (<project>-app,
+# ...) and two generated apps never share or overwrite each other's image.
 x-app: &app
-  image: app
   build: .
   env_file: .env
   environment: &app-env

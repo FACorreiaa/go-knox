@@ -1,6 +1,11 @@
 @import "tailwindcss";
 @source "../../views";
 
+/* Alpine: hide x-cloak elements until Alpine has initialised them. */
+[x-cloak] {
+  display: none !important;
+}
+
 @theme {
   --font-sans: ui-sans-serif, system-ui, sans-serif;
 }
