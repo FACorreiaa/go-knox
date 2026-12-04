@@ -3,11 +3,14 @@ package feature_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"html"
 	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -81,6 +84,33 @@ func TestPingRequiresCSRF(t *testing.T) {
 	c.WithHeader("X-CSRF-Token", "nope").
 		PostForm("/welcome/ping", nil).
 		AssertStatus(http.StatusForbidden)
+}
+
+// The token htmx sends (hx-headers on <body>) is the one in the _csrf cookie,
+// and posting it back works for a client without Fetch Metadata.
+func TestCSRFTokenFromRenderedPage(t *testing.T) {
+	c := tests.New(t).WithoutFetchMetadata()
+	body := c.Get("/").AssertOK().Body
+
+	m := regexp.MustCompile(`hx-headers="([^"]*)"`).FindStringSubmatch(body)
+	if m == nil {
+		t.Fatalf("no hx-headers attribute in page:\n%s", body)
+	}
+	var headers map[string]string
+	if err := json.Unmarshal([]byte(html.UnescapeString(m[1])), &headers); err != nil {
+		t.Fatalf("hx-headers %q: %v", m[1], err)
+	}
+	token := headers["X-CSRF-Token"]
+	if token == "" {
+		t.Fatalf("hx-headers has no X-CSRF-Token: %v", headers)
+	}
+	if cookie := c.Cookie("_csrf"); token != cookie {
+		t.Fatalf("rendered token %q != _csrf cookie %q", token, cookie)
+	}
+	c.WithHeader("X-CSRF-Token", token).
+		PostForm("/welcome/ping", nil).
+		AssertOK().
+		AssertSee(`id="pong"`)
 }
 
 func TestPingWithFetchMetadata(t *testing.T) {

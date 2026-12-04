@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -27,7 +28,8 @@ var (
 )
 
 // DB returns the process-wide test pool, creating and migrating the test
-// database on first use. Tables are truncated when the test finishes.
+// database on first use. When the test finishes every table in schema public
+// is truncated except goose_db_version and river_migration.
 // Tests using it must not call t.Parallel().
 func DB(t *testing.T) *pgxpool.Pool {
 	t.Helper()
@@ -36,12 +38,35 @@ func DB(t *testing.T) *pgxpool.Pool {
 		t.Fatalf("test database: %v", perr)
 	}
 	t.Cleanup(func() {
-		_, err := pool.Exec(context.Background(), `TRUNCATE users, sessions, river_job RESTART IDENTITY CASCADE`)
-		if err != nil {
+		if err := truncateAll(context.Background(), pool); err != nil {
 			t.Errorf("truncate: %v", err)
 		}
 	})
 	return pool
+}
+
+// truncateAll empties every table in schema public, including ones added
+// after this helper was written, except the migration bookkeeping tables.
+func truncateAll(ctx context.Context, p *pgxpool.Pool) error {
+	rows, err := p.Query(ctx, `SELECT tablename FROM pg_tables
+		WHERE schemaname = 'public' AND tablename NOT IN ('goose_db_version', 'river_migration')
+		ORDER BY tablename`)
+	if err != nil {
+		return err
+	}
+	names, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	quoted := make([]string, len(names))
+	for i, n := range names {
+		quoted[i] = pgx.Identifier{"public", n}.Sanitize()
+	}
+	_, err = p.Exec(ctx, `TRUNCATE `+strings.Join(quoted, ", ")+` RESTART IDENTITY CASCADE`)
+	return err
 }
 
 // DatabaseURL is the test database URL (TEST_DATABASE_URL or the default).
