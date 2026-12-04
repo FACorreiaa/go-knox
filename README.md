@@ -97,7 +97,7 @@ Tests use a real database: `go test -p 1 ./...` against `TEST_DATABASE_URL` (def
 
 ## Developing goknox
 
-The reference app lives in `templates/templ/` (module `app`) and the overlays in `overlays/{proxy,deploy}/<name>/`. Both are packed into `internal/assets/*.tar.gz`, which are committed and embedded. After changing either, run `make pack` and commit the archives.
+The reference app lives in `templates/templ/` (module `app`) and the overlays in `overlays/{proxy,deploy}/<name>/`. Both are packed into `internal/assets/*.tar.gz`, which are committed and embedded. Only git-tracked files are packed (with a backstop that also drops `.env`, `.env.*` other than `.env.example`, `*.pem`, `*.key`, `.DS_Store` and build output), and `make pack` refuses to run while either tree holds untracked files that git does not ignore, so `git add` new template files first. After changing either, run `make pack` and commit the archives.
 
 | Target | What it does |
 | --- | --- |
@@ -106,7 +106,7 @@ The reference app lives in `templates/templ/` (module `app`) and the overlays in
 | `make test` | `go test ./...` for the CLI. |
 | `make ref-test` | Runs `templ generate` and `go test -p 1 ./...` in `templates/templ`. See the database rules below. |
 | `make ref-down` | Stops the `goknox-ref` compose database, if `ref-test` started it. |
-| `make e2e` | Builds goknox, runs `goknox new` into a temp dir, then templ generate, `npm install`, `vp build`, vet, build, migrate, `db:seed`, tests and `docker build`. Its Postgres runs as compose project `goknox-e2e` on port 54339 and is removed afterwards. |
+| `make e2e` | Runs `make pack-check`, then builds goknox, runs `goknox new` into a temp dir, then templ generate, `npm install`, `vp build`, vet, build, migrate, `db:seed`, tests and `docker build`. Its Postgres runs as compose project `goknox-e2e` on port 54339 and is removed afterwards. |
 
 `make ref-test` picks its database in this order:
 

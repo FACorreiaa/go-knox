@@ -3,11 +3,13 @@ package pack
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"sort"
@@ -17,8 +19,9 @@ import (
 
 // DefaultExclude reports whether rel (slash-separated, relative to the pack
 // root) is left out of the archive. It excludes node_modules/, tmp/, .git/,
-// storage/framework/air*, *_templ.go, .env, public/build/* except
-// public/build/.gitkeep, and public/hot.
+// storage/framework/air*, *_templ.go, .env and .env.* except .env.example,
+// *.pem, *.key, .DS_Store, public/build/* except public/build/.gitkeep, and
+// public/hot. It is a backstop: make pack also packs only git-tracked files.
 func DefaultExclude(rel string, isDir bool) bool {
 	base := path.Base(rel)
 	if isDir {
@@ -30,7 +33,13 @@ func DefaultExclude(rel string, isDir bool) bool {
 	if path.Dir(rel) == "storage/framework" && strings.HasPrefix(base, "air") {
 		return true
 	}
-	if strings.HasSuffix(base, "_templ.go") || base == ".env" {
+	if strings.HasSuffix(base, "_templ.go") || base == ".env" || base == ".DS_Store" {
+		return true
+	}
+	if !isDir && strings.HasPrefix(base, ".env.") && base != ".env.example" {
+		return true
+	}
+	if !isDir && (strings.HasSuffix(base, ".pem") || strings.HasSuffix(base, ".key")) {
 		return true
 	}
 	if rel == "public/hot" {
@@ -40,6 +49,57 @@ func DefaultExclude(rel string, isDir bool) bool {
 		return true
 	}
 	return false
+}
+
+// GitFiles lists the files under srcDir that git tracks, and the untracked
+// files it does not ignore, as sorted slash paths relative to srcDir.
+func GitFiles(srcDir string) (tracked, untracked []string, err error) {
+	if tracked, err = gitList(srcDir, "--cached"); err != nil {
+		return nil, nil, err
+	}
+	if untracked, err = gitList(srcDir, "--others", "--exclude-standard"); err != nil {
+		return nil, nil, err
+	}
+	return tracked, untracked, nil
+}
+
+func gitList(dir string, args ...string) ([]string, error) {
+	cmd := exec.Command("git", append([]string{"-C", dir, "ls-files", "-z"}, args...)...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("git ls-files in %s: %v: %s", dir, err, strings.TrimSpace(stderr.String()))
+	}
+	var files []string
+	for _, f := range strings.Split(string(out), "\x00") {
+		if f != "" {
+			files = append(files, f)
+		}
+	}
+	sort.Strings(files)
+	return files, nil
+}
+
+// OnlyFiles returns an exclude func for Pack that keeps only the listed files
+// (slash paths relative to the pack root) and the directories above them,
+// then also applies next, which may be nil. Listed files missing from disk
+// are simply not packed.
+func OnlyFiles(files []string, next func(rel string, isDir bool) bool) func(rel string, isDir bool) bool {
+	keep := map[string]bool{}
+	dirs := map[string]bool{}
+	for _, f := range files {
+		keep[f] = true
+		for d := path.Dir(f); d != "."; d = path.Dir(d) {
+			dirs[d] = true
+		}
+	}
+	return func(rel string, isDir bool) bool {
+		if isDir && !dirs[rel] || !isDir && !keep[rel] {
+			return true
+		}
+		return next != nil && next(rel, isDir)
+	}
 }
 
 // Pack writes srcDir as a reproducible tar.gz to w: entries sorted by path,

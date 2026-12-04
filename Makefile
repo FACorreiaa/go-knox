@@ -3,7 +3,7 @@ SHELL := bash
 .SHELLFLAGS := -eu -o pipefail -c
 
 REF := templates/templ
-PACK := go run ./internal/pack/cmd
+PACK := go run ./internal/pack/cmd -git
 
 # ref-test database. If TEST_DATABASE_URL is set it is used as is and no
 # container is started. Otherwise a Postgres already listening on
@@ -15,13 +15,14 @@ REF_TEST_DATABASE_URL = postgres://postgres:postgres@localhost:$(REF_DB_PORT)/ap
 
 .PHONY: pack pack-check test ref-db ref-test ref-down e2e
 
-# Regenerate the embedded archives from templates/templ and overlays.
+# Regenerate the embedded archives from the git-tracked files in
+# templates/templ and overlays (untracked, unignored files make it fail).
 pack:
 	go generate ./internal/assets/
 
 # Fail if the committed archives' contents (names, modes, file hashes) differ
-# from templates/templ and overlays. Compressed bytes are not compared: they
-# depend on the Go version's compress/flate.
+# from the git-tracked files in templates/templ and overlays. Compressed bytes
+# are not compared: they depend on the Go version's compress/flate.
 pack-check:
 	$(PACK) -check -src $(REF) -out internal/assets/templ.tar.gz
 	$(PACK) -check -src overlays -out internal/assets/overlays.tar.gz
@@ -49,5 +50,6 @@ ref-down:
 
 # Generate a project with the built CLI and build, migrate, seed, test and
 # docker-build it. Uses DB_PORT=54339 and compose project goknox-e2e.
-e2e:
+# pack-check first, so a local run never tests stale embedded archives.
+e2e: pack-check
 	scripts/e2e.sh

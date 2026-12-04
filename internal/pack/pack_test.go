@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -20,6 +21,8 @@ func makeTree(t *testing.T) string {
 		"public/build/.gitkeep", "public/build/app.js", ".env",
 		"public/hot", "public/app.css", ".git/HEAD", "tmp/main", "storage/framework/air.log",
 		"storage/framework/air-queue/main", "storage/framework/keep.txt",
+		".env.example", ".env.local", ".env.production", "deploy/certs/site.pem",
+		"deploy/certs/site.key", ".DS_Store", "views/.DS_Store",
 	}
 	for _, f := range files {
 		p := filepath.Join(dir, filepath.FromSlash(f))
@@ -86,8 +89,9 @@ func TestPackExcludes(t *testing.T) {
 		got = append(got, h.Name)
 	}
 	want := []string{
-		".gitignore", "go.mod", "main.go", "public/", "public/app.css", "public/build/",
-		"public/build/.gitkeep", "storage/", "storage/framework/", "storage/framework/keep.txt",
+		".env.example", ".gitignore", "deploy/", "deploy/certs/", "go.mod", "main.go",
+		"public/", "public/app.css", "public/build/", "public/build/.gitkeep",
+		"storage/", "storage/framework/", "storage/framework/keep.txt", "views/",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v want %v", got, want)
@@ -114,5 +118,79 @@ func TestPackHeaders(t *testing.T) {
 		if h.Mode != want {
 			t.Errorf("%s: mode %o want %o", h.Name, h.Mode, want)
 		}
+	}
+}
+
+func git(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+}
+
+// gitTree is a repo whose src/ holds tracked, ignored and untracked files.
+func gitTree(t *testing.T) (repo string) {
+	t.Helper()
+	repo = t.TempDir()
+	for f, c := range map[string]string{
+		"top.txt":         "outside src",
+		"src/.gitignore":  "*.log\n",
+		"src/a.txt":       "a",
+		"src/sub/b.txt":   "b",
+		"src/debug.log":   "ignored",
+		"src/stray.txt":   "untracked",
+		"src/new/c.txt":   "untracked",
+		"src/.env.local":  "untracked but excluded by DefaultExclude",
+		"src/removed.txt": "tracked, then deleted from the working tree",
+	} {
+		p := filepath.Join(repo, filepath.FromSlash(f))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(c), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git(t, repo, "init", "-q")
+	git(t, repo, "add", "top.txt", "src/.gitignore", "src/a.txt", "src/sub/b.txt", "src/removed.txt")
+	if err := os.Remove(filepath.Join(repo, "src", "removed.txt")); err != nil {
+		t.Fatal(err)
+	}
+	return repo
+}
+
+func TestGitFiles(t *testing.T) {
+	src := filepath.Join(gitTree(t), "src")
+	tracked, untracked, err := GitFiles(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{".gitignore", "a.txt", "removed.txt", "sub/b.txt"}; !reflect.DeepEqual(tracked, want) {
+		t.Errorf("tracked = %v, want %v", tracked, want)
+	}
+	if want := []string{".env.local", "new/c.txt", "stray.txt"}; !reflect.DeepEqual(untracked, want) {
+		t.Errorf("untracked = %v, want %v", untracked, want)
+	}
+}
+
+func TestPackOnlyTracked(t *testing.T) {
+	src := filepath.Join(gitTree(t), "src")
+	tracked, _, err := GitFiles(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	if err := Pack(src, &buf, OnlyFiles(tracked, DefaultExclude)); err != nil {
+		t.Fatal(err)
+	}
+	_, hs := readTar(t, buf.Bytes())
+	var got []string
+	for _, h := range hs {
+		got = append(got, h.Name)
+	}
+	if want := []string{".gitignore", "a.txt", "sub/", "sub/b.txt"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v want %v", got, want)
 	}
 }
