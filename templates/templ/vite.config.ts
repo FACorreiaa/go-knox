@@ -7,6 +7,7 @@ import { defineConfig, lazyPlugins } from "vite-plus";
 // embed compiling before the first build. Put it back after every build.
 const keepGitkeep = {
   name: "keep-gitkeep",
+  apply: "build" as const,
   closeBundle() {
     mkdirSync("public/build", { recursive: true });
     writeFileSync("public/build/.gitkeep", "");
