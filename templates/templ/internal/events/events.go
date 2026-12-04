@@ -1,7 +1,8 @@
 // Package events is a small typed event dispatcher. Listeners are registered
 // by hand, per event type; a synchronous listener runs inside Dispatch, a
 // queued listener becomes a River job (inserted in the caller's transaction
-// when DispatchTx is used).
+// when DispatchTx is used). In DispatchTx, sync listeners run before commit
+// and outside the tx; their side effects survive a rollback.
 //
 // internal/events must not import services, app/events or routes.
 package events
@@ -122,7 +123,8 @@ func Dispatch[E any](ctx context.Context, d *Dispatcher, e E) error {
 }
 
 // DispatchTx is Dispatch with the queued listener jobs inserted in tx, so
-// they exist only if tx commits.
+// they exist only if tx commits. Sync listeners run before commit and outside
+// the tx; their side effects survive a rollback.
 func DispatchTx[E any](ctx context.Context, d *Dispatcher, tx pgx.Tx, e E) error {
 	return dispatch(ctx, d, e, tx)
 }
