@@ -1,0 +1,40 @@
+# Adds Caddy in front of the app:
+#   docker compose -f compose.yaml -f compose.caddy.yaml up -d --build
+# The app is only reachable through Caddy; its own 8080 port is not published.
+
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:-localhost}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./caddy/tls.caddy:/etc/caddy/tls.caddy:ro
+      - ./deploy/certs:/certs:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - app
+
+  app:
+    ports: !reset []
+    environment:
+      # The fixed subnet below is Caddy's address range. Append the
+      # Cloudflare ranges (https://www.cloudflare.com/ips/) in .env when
+      # Cloudflare proxies the site.
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-172.28.0.0/24}
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
+
+volumes:
+  caddy_data:
+  caddy_config:

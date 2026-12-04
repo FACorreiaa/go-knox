@@ -1,0 +1,52 @@
+# Go + Echo + templ + Postgres app
+
+A server-rendered app: Echo v5 routes, templ views, htmx + Alpine on the page, Vite (Vite+) for CSS/JS, Postgres via pgx, goose migrations and River for background jobs. Module name is `app`.
+
+## Layout
+
+- `main.go` — loads config, builds `bootstrap.Commands`, dispatches `os.Args`.
+- `bootstrap/app.go` — the HTTP server (middleware, then `routes.Web` and `routes.API`) and `Commands`, the one list of CLI commands.
+- `routes/` — every route, by hand (`web.go`, `api.go`). `/up` is the health check.
+- `handlers/<resource>/` — one package per resource.
+- `views/` — templ files (`layouts/`, `pages/`, `components/`). `*_templ.go` is generated and gitignored.
+- `resources/` — `css/app.css`, `js/app.ts`; Vite builds them into `public/build`, which is embedded in the binary and served only under `/build/`.
+- `models/`, `services/`, `config/` — models and queries, the `services.Services` container, env config.
+- `jobs/` — River job args and workers; `jobs.All` lists every worker.
+- `commands/` — CLI commands and `commands.Schedule` (periodic jobs).
+- `database/` — `migrations/` (goose SQL), `seeders/` (`seeders.All`), `factories/`.
+- `internal/` — `web` (render, flash, error handler), `vite` (asset tags), `quotes`.
+- `tests/` — helpers (`tests.New`, `tests.DB`) and `tests/feature/` HTTP tests.
+
+## Commands
+
+Run with `go run . <command>` or `/app <command>` in the image. No argument means `serve`.
+
+- `serve`, `queue:work`, `migrate`, `migrate:fresh`, `db:seed`, `make:migration <name>`, `route:list`, `inspire`, `list`.
+- Dev loop: `npm run dev` (server and queue under air, plus Vite). Needs Postgres: `docker compose up -d db`.
+- After editing any `.templ` file run `go tool templ generate`. Builds and tests fail on stale or missing `*_templ.go`.
+- Tests: `go test -p 1 ./...`. Vet: `go vet ./...`. Frontend: `npm run check`, `npm run types:check`, `npm run build`.
+
+## Conventions
+
+- Handlers use the seven resource verbs: `Index`, `Create`, `Store`, `Show`, `Edit`, `Update`, `Destroy`. Each is a constructor returning an `echo.HandlerFunc`, e.g. `func Show(s *services.Services) echo.HandlerFunc`. An action that fits none of them becomes its own resource package, not a custom verb on an existing one.
+- Nothing registers itself. Every route, job, command, seeder and migration is listed by hand in an explicit list. No reflection, no `init()` registries.
+- Check sibling files first and match them. Keep functions short and names domain-oriented; comment only a non-obvious why.
+- `APP_ENV` defaults to `local` (cookies not Secure). The Docker image sets `APP_ENV=production`, which needs HTTPS.
+
+## How to add things
+
+- **Route**: add the handler to `handlers/<resource>/`, then register it in `routes.Web` or `routes.API`. Assets stay under `/build/`; nothing is served at `/` except routes.
+- **Migration**: `go run . make:migration create_posts_table` writes `database/migrations/<timestamp>_create_posts_table.sql` with `-- +goose Up` / `Down` sections. Migrations are embedded (`migrations.FS`); apply with `go run . migrate`.
+- **Job**: add an args type (`Kind()`) and a worker in `jobs/`, then add `river.AddWorker(...)` in `jobs.All`. For a periodic job also add it to `commands.Schedule`. Enqueue with `s.Queue.Insert`.
+- **Command**: implement `commands.Command` (`Name`, `Description`, `Run`) in `commands/`, then add it to `bootstrap.Commands`.
+- **Seeder**: add a `seeders.Seeder` to `seeders.All`. Seeders must be safe to run repeatedly.
+- **View**: add a `.templ` file, run `go tool templ generate`, render with `web.Render`.
+
+## Testing
+
+- DB tests use `tests.DB(t)` (pool on `TEST_DATABASE_URL`, default `postgres://postgres:postgres@localhost:54329/app_test?sslmode=disable`; tables are truncated after each test) and HTTP tests use `tests.New(t)` (see `tests/feature`).
+- Run `go test -p 1 ./...` so packages do not share the test database concurrently.
+- Never call `t.Parallel()` in a test that touches the database.
+- Never hard-code IDs; create rows with `database/factories` and use the returned values.
+- Tests that use `tests.DB` or `tests.New` live in an external `_test` package (`models_test`, `jobs_test`, ...), because `tests` imports `database` and `bootstrap`.
+- Never point tests at a real service or key; use stub servers.
