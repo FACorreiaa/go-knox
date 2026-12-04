@@ -2,12 +2,15 @@ package tests_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 
+	"app/database/factories"
 	"app/jobs"
+	"app/services"
 	"app/tests"
 )
 
@@ -70,5 +73,34 @@ func TestDrainJobsRunsInsertedJobs(t *testing.T) {
 	}
 	if state != "completed" {
 		t.Fatalf("state = %q, want completed", state)
+	}
+}
+
+// Workers get the client's own config, so WithServices changes reach them.
+func TestDrainJobsUsesTheClientsConfig(t *testing.T) {
+	ctx := context.Background()
+	const name = "Drained Config App"
+	c := tests.New(t, tests.WithServices(func(s *services.Services) {
+		s.Config.AppName = name
+		s.Config.AppURL = "http://drained.test"
+	}))
+	u, err := factories.CreateUser(ctx, tests.DB(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ins, err := river.NewClient(riverpgxv5.New(tests.DB(t)), &river.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ins.Insert(ctx, jobs.SendVerificationEmailArgs{UserID: u.ID}, nil); err != nil {
+		t.Fatal(err)
+	}
+	c.DrainJobs()
+	sent := c.Mail().Sent()
+	if len(sent) != 1 {
+		t.Fatalf("sent %d messages, want 1", len(sent))
+	}
+	if !strings.Contains(sent[0].Text, name) || !strings.Contains(sent[0].Text, "http://drained.test/verify-email/") {
+		t.Fatalf("mail does not use the client's config:\n%s", sent[0].Text)
 	}
 }

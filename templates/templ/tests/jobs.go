@@ -37,13 +37,14 @@ func (c *Client) Mail() *FakeMailer { return c.mail }
 
 // DrainJobs runs the queued jobs: it starts a River client with every worker
 // on the test pool, waits until no job is available, running or retryable and
-// due, then stops it. It fails the test after 10 seconds.
+// due, then stops it. It fails the test after 10 seconds. Workers get the
+// client's services config, so changes made through WithServices reach them.
 func (c *Client) DrainJobs() {
 	c.t.Helper()
 	ctx := context.Background()
 	client, err := river.NewClient(riverpgxv5.New(c.pool), &river.Config{
 		Queues:            map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 5}},
-		Workers:           jobs.All(jobs.Deps{Config: Config(), DB: c.pool, Mail: c.mail, Log: c.log}),
+		Workers:           jobs.All(jobs.Deps{Config: c.svc.Config, DB: c.pool, Mail: c.mail, Log: c.log}),
 		FetchCooldown:     10 * time.Millisecond,
 		FetchPollInterval: 10 * time.Millisecond,
 		Logger:            c.log,
