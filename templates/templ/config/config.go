@@ -16,13 +16,14 @@ import (
 )
 
 type Config struct {
-	AppName         string        `env:"APP_NAME" envDefault:"App"`
-	AppEnv          string        `env:"APP_ENV" envDefault:"local"`
-	AppURL          string        `env:"APP_URL" envDefault:"http://localhost:8080"`
-	Addr            string        `env:"APP_ADDR" envDefault:":8080"`
-	DatabaseURL     string        `env:"DATABASE_URL" envDefault:"postgres://postgres:postgres@localhost:54329/app?sslmode=disable"`
+	AppName     string `env:"APP_NAME" envDefault:"App"`
+	AppEnv      string `env:"APP_ENV" envDefault:"local"`
+	AppURL      string `env:"APP_URL" envDefault:"http://localhost:8080"`
+	Addr        string `env:"APP_ADDR" envDefault:":8080"`
+	DatabaseURL string `env:"DATABASE_URL" envDefault:"postgres://postgres:postgres@localhost:54329/app?sslmode=disable"`
+	// SessionLifetime is a login's idle timeout: requests slide it (auth.LoadUser).
 	SessionLifetime time.Duration `env:"SESSION_LIFETIME" envDefault:"120m"`
-	// SessionRememberLifetime is how long a "remember me" login lasts.
+	// SessionRememberLifetime is how long a "remember me" login lasts, absolute.
 	SessionRememberLifetime time.Duration `env:"SESSION_REMEMBER_LIFETIME" envDefault:"720h"`
 	TrustedProxies          []string      `env:"TRUSTED_PROXIES" envSeparator:","`
 	// LogLevel is debug, info, warn or error (any case). The zero value is info.

@@ -22,6 +22,7 @@ import (
 //	GET  /test/guest     RequireGuest
 //	GET  /test/intended  answers auth.Intended(..., "/x")
 //	POST /test/logout    auth.Logout
+//	GET  /test/deadline  pulls the session deadline in to now+30m (an idle user)
 func authClient(t *testing.T) *tests.Client {
 	t.Helper()
 	var s *services.Services
@@ -41,6 +42,10 @@ func authClient(t *testing.T) *tests.Client {
 		if err := auth.Logout(c.Request().Context(), s.Sessions); err != nil {
 			return err
 		}
+		return c.NoContent(http.StatusNoContent)
+	})
+	e.GET("/test/deadline", func(c *echo.Context) error {
+		s.Sessions.SetDeadline(c.Request().Context(), time.Now().Add(30*time.Minute))
 		return c.NoContent(http.StatusNoContent)
 	})
 	return c
@@ -156,6 +161,52 @@ func TestLoginRememberMeExtendsServerDeadline(t *testing.T) {
 	if exp := sessionExpiry(t, n.Cookie("session")); exp.After(limit) {
 		t.Fatalf("no remember: session expiry %v, want <= %v", exp, limit)
 	}
+}
+
+func assertNear(t *testing.T, what string, got, want time.Time) {
+	t.Helper()
+	if d := got.Sub(want); d < -time.Minute || d > time.Minute {
+		t.Fatalf("%s = %v, want about %v", what, got, want)
+	}
+}
+
+func TestSessionLifetimeSlidesForActiveUser(t *testing.T) {
+	lifetime := tests.Config().SessionLifetime
+	c := authClient(t)
+	tests.LoginAs(c, createUser(t), false)
+	token := c.Cookie("session")
+	atLogin := sessionExpiry(t, token)
+
+	// More than half the lifetime left: the session is not rewritten.
+	c.Get("/test/private").AssertOK()
+	if got := sessionExpiry(t, token); !got.Equal(atLogin) {
+		t.Fatalf("expiry moved from %v to %v with most of the lifetime left", atLogin, got)
+	}
+
+	c.Get("/test/deadline").AssertStatus(http.StatusNoContent)
+	assertNear(t, "expiry after idling", sessionExpiry(t, token), time.Now().Add(30*time.Minute))
+
+	// Less than half left: an authenticated request extends it to now+Lifetime.
+	c.Get("/test/private").AssertOK()
+	assertNear(t, "expiry after a request", sessionExpiry(t, token), time.Now().Add(lifetime))
+	c.Get("/test/private").AssertOK().AssertSee("hello")
+}
+
+func TestSessionLifetimeDoesNotSlideForGuestOrRememberedSession(t *testing.T) {
+	r := authClient(t)
+	tests.LoginAs(r, createUser(t), true)
+	token := r.Cookie("session")
+	r.Get("/test/deadline").AssertStatus(http.StatusNoContent)
+	r.Get("/test/private").AssertOK()
+	// A remembered session keeps its own absolute deadline.
+	assertNear(t, "remembered expiry", sessionExpiry(t, token), time.Now().Add(30*time.Minute))
+
+	g := authClient(t)
+	g.Get("/test/private?a=1") // a guest session (remembers the URL)
+	token = g.Cookie("session")
+	g.Get("/test/deadline").AssertStatus(http.StatusNoContent)
+	g.Get("/test/intended").AssertOK()
+	assertNear(t, "guest expiry", sessionExpiry(t, token), time.Now().Add(30*time.Minute))
 }
 
 func TestLogoutExpiresCookieAndDeletesSession(t *testing.T) {

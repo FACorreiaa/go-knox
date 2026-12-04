@@ -28,6 +28,8 @@ var (
 const (
 	userIDKey         = "user_id"
 	sessionVersionKey = "session_version"
+	// rememberMeKey is the key scs's RememberMe stores.
+	rememberMeKey = "__rememberMe"
 	// IntendedKey holds the URL a guest asked for before being sent to log in.
 	IntendedKey = "url.intended"
 )

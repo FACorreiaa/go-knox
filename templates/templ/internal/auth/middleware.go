@@ -3,6 +3,7 @@ package auth
 import (
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/alexedwards/scs/v2"
 	"github.com/labstack/echo/v5"
@@ -15,6 +16,12 @@ import (
 // A session whose user is gone, or whose session_version is stale (the
 // password was reset), loses its login and the request continues as a guest.
 // It must run after web.Sessions.
+//
+// sm.Lifetime is an idle timeout for logins that were not remembered: once
+// less than half of it is left, a request moves the deadline to
+// now+Lifetime (so the session row is not rewritten on every request). A
+// remembered login keeps the absolute deadline auth.Login gave it. scs's
+// IdleTimeout is not used because it would also cut remembered sessions short.
 func LoadUser(sm *scs.SessionManager, db models.DB) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c *echo.Context) error {
@@ -32,6 +39,9 @@ func LoadUser(sm *scs.SessionManager, db models.DB) echo.MiddlewareFunc {
 				sm.Remove(ctx, userIDKey)
 				sm.Remove(ctx, sessionVersionKey)
 				return next(c)
+			}
+			if !sm.GetBool(ctx, rememberMeKey) && time.Until(sm.Deadline(ctx)) < sm.Lifetime/2 {
+				sm.SetDeadline(ctx, time.Now().Add(sm.Lifetime))
 			}
 			c.SetRequest(c.Request().WithContext(models.WithUser(ctx, u)))
 			return next(c)
