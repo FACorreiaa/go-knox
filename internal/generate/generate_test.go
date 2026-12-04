@@ -258,3 +258,18 @@ func TestRunRealAssets(t *testing.T) {
 		read(p)
 	}
 }
+
+// moveEntries rolls back what it already moved when a later rename fails.
+func TestMoveEntriesRollsBack(t *testing.T) {
+	src := writeTree(t, map[string]string{"a": "a", "b/x": "x"})
+	dst := writeTree(t, map[string]string{"b/keep": "occupied"}) // non-empty dir: rename of b fails
+	if err := moveEntries(src, dst); err == nil {
+		t.Fatal("want an error renaming onto a non-empty directory")
+	}
+	if _, err := os.Stat(filepath.Join(dst, "a")); !os.IsNotExist(err) {
+		t.Errorf("a was not rolled back: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dst, "b", "keep")); err != nil {
+		t.Errorf("pre-existing entry touched: %v", err)
+	}
+}
