@@ -51,8 +51,12 @@ func TestTokenCreateAndPruneCommands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := (&commands.TokenPrune{DatabaseURL: tests.DatabaseURL()}).Run(ctx, nil); err != nil {
+	var pruneOut bytes.Buffer
+	if err := (&commands.TokenPrune{DatabaseURL: tests.DatabaseURL(), Out: &pruneOut}).Run(ctx, nil); err != nil {
 		t.Fatal(err)
+	}
+	if got := pruneOut.String(); got != "Pruned tokens: 1\n" {
+		t.Fatalf("token:prune output = %q", got)
 	}
 	if _, err := auth.FindToken(ctx, db, forever); err != nil {
 		t.Fatalf("forever pruned: %v", err)
