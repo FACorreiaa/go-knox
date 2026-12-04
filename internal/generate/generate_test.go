@@ -131,3 +131,56 @@ func TestExtractRejectsTraversal(t *testing.T) {
 		t.Error("accepted abs")
 	}
 }
+
+// Finding 1: `goknox new .` from inside an empty directory. The target is the
+// shell's cwd, so it must be filled in place, never removed or renamed.
+func TestRunIntoCurrentEmptyDir(t *testing.T) {
+	parent := t.TempDir()
+	target := filepath.Join(parent, "shop")
+	if err := os.Mkdir(target, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(target)
+	templ := archive(t, map[string]string{"go.mod": "module app\n", "x/x.go": "package x\n"})
+	var out bytes.Buffer
+	if err := runFrom(Options{Dir: "."}, templ, archive(t, map[string]string{"proxy/caddy/Caddyfile": "c\n"}), &out); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(target, "go.mod"))
+	if err != nil || string(b) != "module shop\n" {
+		t.Fatalf("go.mod = %q, %v", b, err)
+	}
+	for _, p := range []string{"x/x.go", "Caddyfile"} {
+		if _, err := os.Stat(filepath.Join(target, p)); err != nil {
+			t.Error(err)
+		}
+	}
+	if fi, _ := os.Stat(target); fi.Mode().Perm() != 0o750 {
+		t.Errorf("target mode changed to %v", fi.Mode().Perm())
+	}
+	if sib, _ := os.ReadDir(parent); len(sib) != 1 {
+		t.Fatalf("temp dir left behind: %v", sib)
+	}
+	if strings.Contains(out.String(), "cd .\n") {
+		t.Errorf("next steps tell the user to cd into the cwd: %q", out.String())
+	}
+}
+
+// A failure after extraction into an existing empty dir leaves it empty.
+func TestRunIntoEmptyDirFailureLeavesItEmpty(t *testing.T) {
+	parent := t.TempDir()
+	target := filepath.Join(parent, "shop")
+	if err := os.Mkdir(target, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	templ := archive(t, map[string]string{"go.mod": "module app\n"})
+	if err := runFrom(Options{Dir: target}, templ, []byte("not a gzip"), &bytes.Buffer{}); err == nil {
+		t.Fatal("want error from a broken overlay archive")
+	}
+	if ents, _ := os.ReadDir(target); len(ents) != 0 {
+		t.Fatalf("target not left empty: %v", ents)
+	}
+	if sib, _ := os.ReadDir(parent); len(sib) != 1 {
+		t.Fatalf("temp dir left behind: %v", sib)
+	}
+}

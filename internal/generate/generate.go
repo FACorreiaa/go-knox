@@ -27,7 +27,10 @@ func runFrom(o Options, templ, overlays []byte, out io.Writer) (err error) {
 	if err := o.Validate(); err != nil {
 		return err
 	}
-	target := filepath.Clean(o.Dir)
+	target, err := filepath.Abs(o.Dir)
+	if err != nil {
+		return fmt.Errorf("resolve target directory: %w", err)
+	}
 	emptyDir := false
 	if ents, rerr := os.ReadDir(target); rerr == nil {
 		if len(ents) > 0 {
@@ -50,7 +53,9 @@ func runFrom(o Options, templ, overlays []byte, out io.Writer) (err error) {
 		return fmt.Errorf("create temp directory: %w", err)
 	}
 	defer func() {
-		if err != nil {
+		// After a successful fill of an existing dir tmp is empty; after a
+		// successful rename it no longer exists. Either way this is safe.
+		if err != nil || emptyDir {
 			os.RemoveAll(tmp)
 		}
 	}()
@@ -68,17 +73,45 @@ func runFrom(o Options, templ, overlays []byte, out io.Writer) (err error) {
 	}
 
 	if emptyDir {
-		if err = os.Remove(target); err != nil {
-			return fmt.Errorf("remove empty target: %w", err)
+		// The target may be the user's cwd (`goknox new .`): fill it in place
+		// and leave the directory itself alone.
+		if err = moveEntries(tmp, target); err != nil {
+			return fmt.Errorf("move project into place: %w", err)
 		}
+	} else {
+		if err = os.Rename(tmp, target); err != nil {
+			return fmt.Errorf("move project into place: %w", err)
+		}
+		// 0755 like the rest of the tree (MkdirTemp creates 0700).
+		_ = os.Chmod(target, 0o755)
 	}
-	if err = os.Rename(tmp, target); err != nil {
-		return fmt.Errorf("move project into place: %w", err)
-	}
-	// 0755 like the rest of the tree (MkdirTemp creates 0700).
-	_ = os.Chmod(target, 0o755)
 
-	fmt.Fprintf(out, "Created %s\n\nNext steps:\n  cd %s\n  cp .env.example .env\n  docker compose up -d db\n  npm install\n  go tool templ generate\n  go run . migrate\n  npm run dev\n", o.Dir, o.Dir)
+	fmt.Fprintf(out, "Created %s\n\nNext steps:\n", o.Dir)
+	if filepath.Clean(o.Dir) != "." {
+		fmt.Fprintf(out, "  cd %s\n", o.Dir)
+	}
+	fmt.Fprint(out, "  cp .env.example .env\n  docker compose up -d db\n  npm install\n  go tool templ generate\n  go run . migrate\n  npm run dev\n")
+	return nil
+}
+
+// moveEntries renames every top-level entry of src into dst. If one fails,
+// the entries already moved are removed so dst is left as it was (empty).
+func moveEntries(src, dst string) error {
+	ents, err := os.ReadDir(src)
+	if err != nil {
+		return err
+	}
+	var moved []string
+	for _, e := range ents {
+		to := filepath.Join(dst, e.Name())
+		if err := os.Rename(filepath.Join(src, e.Name()), to); err != nil {
+			for _, m := range moved {
+				os.RemoveAll(m)
+			}
+			return err
+		}
+		moved = append(moved, to)
+	}
 	return nil
 }
 
