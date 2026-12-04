@@ -4,6 +4,10 @@ import (
 	"bytes"
 	"context"
 	"log/slog"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,13 +16,20 @@ import (
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 	"github.com/riverqueue/river/rivertest"
 
+	"app/config"
 	"app/database/factories"
+	"app/internal/signed"
 	"app/jobs"
 	"app/models"
 	"app/tests"
 )
 
 func verificationWorker(t *testing.T, m *tests.FakeMailer) (*rivertest.Worker[jobs.SendVerificationEmailArgs, pgx.Tx], pgx.Tx) {
+	t.Helper()
+	return verificationWorkerWith(t, m, tests.Config())
+}
+
+func verificationWorkerWith(t *testing.T, m *tests.FakeMailer, cfg config.Config) (*rivertest.Worker[jobs.SendVerificationEmailArgs, pgx.Tx], pgx.Tx) {
 	t.Helper()
 	ctx := context.Background()
 	pool := tests.DB(t)
@@ -28,7 +39,7 @@ func verificationWorker(t *testing.T, m *tests.FakeMailer) (*rivertest.Worker[jo
 	}
 	t.Cleanup(func() { _ = tx.Rollback(ctx) })
 	w := &jobs.SendVerificationEmailWorker{Deps: jobs.Deps{
-		Config: tests.Config(), DB: pool, Mail: m,
+		Config: cfg, DB: pool, Mail: m,
 		Log: slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)),
 	}}
 	return rivertest.NewWorker(t, riverpgxv5.New(pool), &river.Config{}, w), tx
@@ -66,3 +77,42 @@ func TestVerificationWorkerCancelsMissingUser(t *testing.T) {
 		t.Fatal("mail sent")
 	}
 }
+
+// The link keeps APP_URL's path, and its signature covers the path as a
+// request for the link would carry it.
+func TestVerificationLinkJoinsAppURL(t *testing.T) {
+	ctx := context.Background()
+	for _, appURL := range []string{"http://app.test", "http://app.test/", "http://app.test/sub"} {
+		t.Run(appURL, func(t *testing.T) {
+			u, err := factories.CreateUser(ctx, tests.DB(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg := tests.Config()
+			cfg.AppURL = appURL
+			m := &tests.FakeMailer{}
+			w, tx := verificationWorkerWith(t, m, cfg)
+			if _, err := w.Work(ctx, t, tx, jobs.SendVerificationEmailArgs{UserID: u.ID}, nil); err != nil {
+				t.Fatal(err)
+			}
+			sent := m.Sent()
+			if len(sent) != 1 {
+				t.Fatalf("sent %d messages", len(sent))
+			}
+			raw := verificationLink.FindString(sent[0].Text)
+			want := strings.TrimSuffix(appURL, "/") + "/verify-email/" + strconv.FormatInt(u.ID, 10) + "/" + jobs.EmailHash(u.Email) + "?"
+			if !strings.HasPrefix(raw, want) {
+				t.Fatalf("link %q, want prefix %q", raw, want)
+			}
+			link, err := url.Parse(raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := signed.New(cfg.Key).Verify(link, time.Now()); err != nil {
+				t.Fatalf("link %q does not verify: %v", raw, err)
+			}
+		})
+	}
+}
+
+var verificationLink = regexp.MustCompile(`https?://\S+`)

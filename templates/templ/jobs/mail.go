@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -59,8 +60,13 @@ func (w *SendVerificationEmailWorker) Work(ctx context.Context, job *river.Job[S
 	if err != nil {
 		return fmt.Errorf("APP_URL: %w", err)
 	}
-	base.Path = fmt.Sprintf("/verify-email/%d/%s", u.ID, EmailHash(u.Email))
-	link := signed.New(w.Deps.Config.Key).Sign(*base, time.Now().Add(VerificationLinkLifetime))
+	// The signature covers the path a request for the link carries, which
+	// starts with "/". JoinPath leaves a host-only URL's path relative.
+	if base.Path == "" {
+		base.Path = "/"
+	}
+	target := base.JoinPath("verify-email", strconv.FormatInt(u.ID, 10), EmailHash(u.Email))
+	link := signed.New(w.Deps.Config.Key).Sign(*target, time.Now().Add(VerificationLinkLifetime))
 
 	appName := w.Deps.Config.AppName
 	var html bytes.Buffer
