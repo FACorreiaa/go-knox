@@ -189,6 +189,14 @@ func TestForgotPasswordThrottled(t *testing.T) {
 	forgot(c, "ada@example.com").AssertStatus(429)
 }
 
+func TestForgotPasswordRejectsInvalidEmail(t *testing.T) {
+	c := tests.New(t)
+	for _, email := range []string{"a@", "@b", "Name <a@b.c>"} {
+		forgot(c, email).AssertStatus(http.StatusUnprocessableEntity).
+			AssertSee("The email must be a valid email address.")
+	}
+}
+
 func TestForgotPasswordRateLimitedPerIP(t *testing.T) {
 	c := tests.New(t)
 	for i := 0; i < 30; i++ {

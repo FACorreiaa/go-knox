@@ -48,6 +48,10 @@ func TestRegisterValidation(t *testing.T) {
 	}{
 		{"missing name", func(v url.Values) { v.Set("name", "") }, "The name field is required."},
 		{"bad email", func(v url.Values) { v.Set("email", "nope") }, "The email must be a valid email address."},
+		{"no domain", func(v url.Values) { v.Set("email", "a@") }, "The email must be a valid email address."},
+		{"no local part", func(v url.Values) { v.Set("email", "@b") }, "The email must be a valid email address."},
+		{"display name", func(v url.Values) { v.Set("email", "Name <a@b.c>") }, "The email must be a valid email address."},
+		{"two ats", func(v url.Values) { v.Set("email", "a@b@c.d") }, "The email must be a valid email address."},
 		{"short password", func(v url.Values) { v.Set("password", "short"); v.Set("password_confirmation", "short") }, "The password must be at least 8 characters."},
 		{"mismatch", func(v url.Values) { v.Set("password_confirmation", "different one") }, "The password confirmation does not match."},
 		{"73 bytes", func(v url.Values) {

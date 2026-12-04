@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/mail"
 	"strings"
 
 	"github.com/labstack/echo/v5"
@@ -85,17 +86,23 @@ func createAndQueue(ctx context.Context, s *services.Services, u *models.User) e
 }
 
 // validateEmail returns the first problem with a normalised (trimmed,
-// lowercased) email, or "".
+// lowercased) email, or "". The email must be a bare RFC 5322 address that
+// net/mail gives back unchanged, so a display name ("Ada <a@b.c>") is refused.
 func validateEmail(email string) string {
 	switch {
 	case email == "":
 		return "The email field is required."
-	case !strings.Contains(email, "@"):
+	case !isBareAddress(email):
 		return "The email must be a valid email address."
 	case len(email) > 255:
 		return "The email must not be greater than 255 characters."
 	}
 	return ""
+}
+
+func isBareAddress(email string) bool {
+	addr, err := mail.ParseAddress(email)
+	return err == nil && addr.Name == "" && addr.Address == email
 }
 
 // validatePassword applies the 8..72 byte and confirmation rules shared by
