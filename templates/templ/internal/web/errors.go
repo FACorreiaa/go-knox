@@ -8,6 +8,8 @@ import (
 	"github.com/labstack/echo/v5"
 	"github.com/labstack/echo/v5/middleware"
 
+	"app/models"
+	"app/policies"
 	"app/services"
 	"app/views/layouts"
 	"app/views/pages"
@@ -24,8 +26,11 @@ func ErrorHandler(s *services.Services) echo.HTTPErrorHandler {
 
 		status := http.StatusInternalServerError
 		var sc echo.HTTPStatusCoder
-		if errors.As(err, &sc) && sc.StatusCode() != 0 {
+		switch {
+		case errors.As(err, &sc) && sc.StatusCode() != 0:
 			status = sc.StatusCode()
+		case errors.Is(err, policies.ErrForbidden):
+			status = http.StatusForbidden
 		}
 		msg := http.StatusText(status)
 		var he *echo.HTTPError
@@ -48,10 +53,11 @@ func ErrorHandler(s *services.Services) echo.HTTPErrorHandler {
 		switch {
 		case c.Request().Method == http.MethodHead:
 			werr = c.NoContent(status)
-		case wantsJSON(c.Request()):
+		case WantsJSON(c.Request()):
 			werr = c.JSON(status, map[string]any{"message": msg, "status": status})
 		default:
-			p := layouts.Page{Title: msg, AppName: s.Config.AppName, CSRFToken: CSRFToken(c), Vite: s.Vite}
+			u, _ := models.CurrentUser(c.Request().Context())
+			p := layouts.Page{Title: msg, AppName: s.Config.AppName, CSRFToken: CSRFToken(c), Vite: s.Vite, User: u}
 			if rerr := Render(c, status, pages.Error(p, status, msg)); rerr != nil {
 				werr = c.String(status, msg)
 			}
@@ -62,7 +68,8 @@ func ErrorHandler(s *services.Services) echo.HTTPErrorHandler {
 	}
 }
 
-func wantsJSON(r *http.Request) bool {
+// WantsJSON reports whether the request is an API call or asks for JSON.
+func WantsJSON(r *http.Request) bool {
 	p := r.URL.Path
 	if p == "/api" || strings.HasPrefix(p, "/api/") {
 		return true

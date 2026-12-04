@@ -2,6 +2,7 @@ package layouts
 
 import (
 	"app/internal/vite"
+	"app/models"
 	"app/views/components"
 )
 
@@ -13,6 +14,8 @@ type Page struct {
 	Vite      *vite.Vite
 	FlashKind string
 	FlashMsg  string
+	// User is the logged-in user, nil for a guest.
+	User *models.User
 }
 
 // hxHeaders makes htmx send the CSRF token on every request it issues.
@@ -39,9 +42,30 @@ templ App(p Page) {
 				@vite.Assets(p.Vite, "resources/js/app.ts")
 			}
 		</head>
-		<body class="h-full bg-gray-50 text-gray-900 antialiased" hx-headers={ hxHeaders(p.CSRFToken) }>
+		<body class="flex min-h-full flex-col bg-gray-50 text-gray-900 antialiased" hx-headers={ hxHeaders(p.CSRFToken) }>
+			@nav(p)
 			@components.Flash(p.FlashKind, p.FlashMsg)
 			{ children... }
 		</body>
 	</html>
+}
+
+templ nav(p Page) {
+	<nav class="border-b border-gray-200 bg-white">
+		<div class="mx-auto flex max-w-5xl items-center justify-between px-6 py-3 text-sm">
+			<a href="/" class="font-semibold text-gray-900">{ p.AppName }</a>
+			<div class="flex items-center gap-4">
+				if p.User != nil {
+					<span class="text-gray-600">{ p.User.Name }</span>
+					<form method="post" action="/logout">
+						<input type="hidden" name="_csrf" value={ p.CSRFToken }/>
+						<button type="submit" class="font-medium text-indigo-600 hover:text-indigo-500">Log out</button>
+					</form>
+				} else {
+					<a href="/login" class="font-medium text-gray-700 hover:text-indigo-600">Log in</a>
+					<a href="/register" class="rounded-md bg-indigo-600 px-3 py-1.5 font-medium text-white shadow-sm hover:bg-indigo-500">Register</a>
+				}
+			</div>
+		</div>
+	</nav>
 }

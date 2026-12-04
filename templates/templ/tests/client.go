@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -34,12 +35,13 @@ const baseURL = "http://example.test"
 // Secure, so the jar keeps them on http) and a fixed app name.
 func Config() config.Config {
 	return config.Config{
-		AppName:         AppName,
-		AppEnv:          "local",
-		AppURL:          baseURL,
-		Addr:            ":0",
-		SessionLifetime: 2 * time.Hour,
-		Key:             []byte("goknox-test-key-0123456789abcdef"), // 32 bytes
+		AppName:                 AppName,
+		AppEnv:                  "local",
+		AppURL:                  baseURL,
+		Addr:                    ":0",
+		SessionLifetime:         2 * time.Hour,
+		SessionRememberLifetime: 720 * time.Hour,
+		Key:                     []byte("goknox-test-key-0123456789abcdef"), // 32 bytes
 	}
 }
 
@@ -59,6 +61,8 @@ type Client struct {
 	pool    *pgxpool.Pool
 	mail    *FakeMailer
 	log     *slog.Logger
+	svc     *services.Services
+	loginAs *sync.Once // shared by clones, which share e
 }
 
 // New builds the app against the test database. Requests carry
@@ -88,6 +92,8 @@ func New(t *testing.T, opts ...Option) *Client {
 		pool:    pool,
 		mail:    &FakeMailer{},
 		log:     log,
+		svc:     s,
+		loginAs: &sync.Once{},
 	}
 }
 

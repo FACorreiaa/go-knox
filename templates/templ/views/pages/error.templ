@@ -8,7 +8,7 @@ import (
 
 templ Error(p layouts.Page, status int, msg string) {
 	@layouts.App(p) {
-		<main class="mx-auto flex min-h-full max-w-xl flex-col items-center justify-center gap-3 px-6 py-24 text-center">
+		<main class="mx-auto flex w-full flex-1 max-w-xl flex-col items-center justify-center gap-3 px-6 py-24 text-center">
 			<p class="text-6xl font-semibold text-indigo-600">{ strconv.Itoa(status) }</p>
 			<h1 class="text-xl font-medium">{ msg }</h1>
 			<a href="/" class="text-sm text-indigo-600 hover:underline">Back home</a>

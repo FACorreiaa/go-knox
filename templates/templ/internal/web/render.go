@@ -9,6 +9,7 @@ import (
 	"github.com/labstack/echo/v5"
 	"github.com/labstack/echo/v5/middleware"
 
+	"app/models"
 	"app/services"
 	"app/views/layouts"
 )
@@ -43,6 +44,7 @@ func NewPage(c *echo.Context, s *services.Services, title string) layouts.Page {
 		CSRFToken: CSRFToken(c),
 		Vite:      s.Vite,
 	}
+	p.User, _ = models.CurrentUser(c.Request().Context())
 	if kind, msg, ok := PopFlash(c.Request().Context(), s.Sessions); ok {
 		p.FlashKind, p.FlashMsg = kind, msg
 	}

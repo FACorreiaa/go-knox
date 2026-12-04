@@ -16,7 +16,7 @@ func flashClass(kind string) string {
 // Flash renders a one-time message; nothing when msg is empty.
 templ Flash(kind, msg string) {
 	if msg != "" {
-		<div role="status" data-flash={ kind } class={ "mx-auto mt-6 max-w-2xl rounded-lg border px-4 py-3 text-sm", flashClass(kind) }>
+		<div role="status" data-flash={ kind } class={ "mx-auto mt-6 w-full max-w-2xl rounded-lg border px-4 py-3 text-sm", flashClass(kind) }>
 			{ msg }
 		</div>
 	}

@@ -31,4 +31,4 @@ Tear down with `docker compose down -v` (`-v` also deletes the database volume).
 
 ## Configuration
 
-See `.env.example`: `APP_NAME`, `APP_ENV`, `APP_URL`, `APP_ADDR`, `POSTGRES_PASSWORD`, `DATABASE_URL`, `SESSION_LIFETIME`, `TRUSTED_PROXIES`, `DB_PORT`, `LOG_LEVEL` (`debug`, `info`, `warn` or `error`; default `info`).
+See `.env.example`: `APP_NAME`, `APP_ENV`, `APP_URL`, `APP_ADDR`, `POSTGRES_PASSWORD`, `DATABASE_URL`, `SESSION_LIFETIME`, `SESSION_REMEMBER_LIFETIME`, `TRUSTED_PROXIES`, `DB_PORT`, `LOG_LEVEL` (`debug`, `info`, `warn` or `error`; default `info`).

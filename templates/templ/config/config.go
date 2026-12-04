@@ -22,7 +22,9 @@ type Config struct {
 	Addr            string        `env:"APP_ADDR" envDefault:":8080"`
 	DatabaseURL     string        `env:"DATABASE_URL" envDefault:"postgres://postgres:postgres@localhost:54329/app?sslmode=disable"`
 	SessionLifetime time.Duration `env:"SESSION_LIFETIME" envDefault:"120m"`
-	TrustedProxies  []string      `env:"TRUSTED_PROXIES" envSeparator:","`
+	// SessionRememberLifetime is how long a "remember me" login lasts.
+	SessionRememberLifetime time.Duration `env:"SESSION_REMEMBER_LIFETIME" envDefault:"720h"`
+	TrustedProxies          []string      `env:"TRUSTED_PROXIES" envSeparator:","`
 	// LogLevel is debug, info, warn or error (any case). The zero value is info.
 	LogLevel slog.Level `env:"LOG_LEVEL" envDefault:"info"`
 

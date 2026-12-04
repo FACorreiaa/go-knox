@@ -14,6 +14,7 @@ import (
 
 	"app/commands"
 	"app/config"
+	"app/internal/auth"
 	"app/internal/web"
 	"app/routes"
 	"app/services"
@@ -29,6 +30,7 @@ func NewServer(s *services.Services) *echo.Echo {
 	e.Use(middleware.Recover())
 	e.Use(middleware.RequestLogger())
 	e.Use(skip(stateless, web.Sessions(s.Sessions)))
+	e.Use(skip(stateless, auth.LoadUser(s.Sessions, s.DB)))
 	e.Use(middleware.CSRFWithConfig(middleware.CSRFConfig{
 		Skipper:        stateless,
 		TokenLookup:    "header:X-CSRF-Token,form:_csrf",
