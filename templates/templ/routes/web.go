@@ -29,9 +29,13 @@ func Web(e *echo.Echo, s *services.Services) {
 	e.GET("/register", authhandlers.ShowRegister(s), guest)
 	e.POST("/register", authhandlers.Register(s), guest, web.Throttle(10, time.Hour, web.KeyIP))
 	e.GET("/login", authhandlers.ShowLogin(s), guest)
-	e.POST("/login", authhandlers.Login(s), guest, web.Throttle(5, time.Minute, web.KeyIPEmail))
+	// Login and forgot-password: a tight limit per IP and email, plus a
+	// looser one per IP so one address cannot try many emails.
+	e.POST("/login", authhandlers.Login(s), guest,
+		web.Throttle(30, time.Minute, web.KeyIP), web.Throttle(5, time.Minute, web.KeyIPEmail))
 	e.GET("/forgot-password", authhandlers.ShowForgotPassword(s), guest)
-	e.POST("/forgot-password", authhandlers.ForgotPassword(s), guest, web.Throttle(3, time.Minute, web.KeyIPEmail))
+	e.POST("/forgot-password", authhandlers.ForgotPassword(s), guest,
+		web.Throttle(30, time.Minute, web.KeyIP), web.Throttle(3, time.Minute, web.KeyIPEmail))
 	e.GET("/reset-password/:token", authhandlers.ShowResetPassword(s), guest)
 	e.POST("/reset-password", authhandlers.ResetPassword(s), guest)
 

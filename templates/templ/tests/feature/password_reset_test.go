@@ -2,6 +2,8 @@ package feature_test
 
 import (
 	"context"
+	"fmt"
+	"net/http"
 	"net/url"
 	"regexp"
 	"strings"
@@ -185,6 +187,14 @@ func TestForgotPasswordThrottled(t *testing.T) {
 		assertRedirect(t, forgot(c, "ada@example.com"), "/forgot-password")
 	}
 	forgot(c, "ada@example.com").AssertStatus(429)
+}
+
+func TestForgotPasswordRateLimitedPerIP(t *testing.T) {
+	c := tests.New(t)
+	for i := 0; i < 30; i++ {
+		assertRedirect(t, forgot(c, fmt.Sprintf("user%d@example.com", i)), "/forgot-password")
+	}
+	forgot(c, "user30@example.com").AssertStatus(http.StatusTooManyRequests)
 }
 
 func TestPruneResetTokens(t *testing.T) {

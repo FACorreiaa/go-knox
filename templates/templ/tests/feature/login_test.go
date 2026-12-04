@@ -1,8 +1,11 @@
 package feature_test
 
 import (
+	"fmt"
+	"net/http"
 	"net/url"
 	"regexp"
+	"sync"
 	"testing"
 
 	"app/models"
@@ -70,6 +73,27 @@ func TestLoginRateLimited(t *testing.T) {
 	c.PostForm("/login", loginForm("X@example.com", "bad")).AssertStatus(429)
 	// Another email from the same IP has its own bucket.
 	c.PostForm("/login", loginForm("y@example.com", "bad")).AssertStatus(422)
+}
+
+func TestLoginRateLimitedPerIP(t *testing.T) {
+	c := tests.New(t)
+	// Each attempt runs bcrypt, and the 30/min bucket refills one slot every
+	// 2s, so send the first 30 at once to stay well inside that window.
+	var wg sync.WaitGroup
+	codes := make(chan int, 30)
+	for i := 0; i < 30; i++ {
+		wg.Go(func() {
+			codes <- c.PostForm("/login", loginForm(fmt.Sprintf("user%d@example.com", i), "bad")).Code
+		})
+	}
+	wg.Wait()
+	close(codes)
+	for code := range codes {
+		if code != http.StatusUnprocessableEntity {
+			t.Fatalf("attempt within the IP limit: status %d, want 422", code)
+		}
+	}
+	c.PostForm("/login", loginForm("user30@example.com", "bad")).AssertStatus(http.StatusTooManyRequests)
 }
 
 func TestLogout(t *testing.T) {
