@@ -2,10 +2,16 @@ package feature_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/url"
 	"strings"
 	"testing"
 
+	"github.com/riverqueue/river/riverdriver/riverpgxv5"
+	"github.com/riverqueue/river/rivertest"
+
+	"app/events"
+	ievents "app/internal/events"
 	"app/models"
 	"app/tests"
 )
@@ -94,4 +100,24 @@ func TestRegisterRateLimited(t *testing.T) {
 		c.PostForm("/register", url.Values{}).AssertStatus(422)
 	}
 	c.PostForm("/register", url.Values{}).AssertStatus(429)
+}
+
+func TestRegisterQueuesVerificationListener(t *testing.T) {
+	c := tests.New(t)
+	assertRedirect(t, c.PostForm("/register", validRegister()), "/dashboard")
+	u, err := models.FindUserByEmail(context.Background(), tests.DB(t), "ada@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := rivertest.RequireInserted(context.Background(), t, riverpgxv5.New(tests.DB(t)),
+		&ievents.ListenerArgs{Name: "send_verification_email"}, nil)
+	var ev events.UserRegistered // jsonb may reformat whitespace, so decode
+	if err := json.Unmarshal(job.Args.Event, &ev); err != nil || ev.UserID != u.ID {
+		t.Fatalf("event = %s (%v), want user_id %d", job.Args.Event, err, u.ID)
+	}
+	c.DrainJobs()
+	sent := c.Mail().Sent()
+	if len(sent) != 1 || sent[0].To != "ada@example.com" {
+		t.Fatalf("sent %+v, want one verification mail to ada@example.com", sent)
+	}
 }

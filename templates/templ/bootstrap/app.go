@@ -15,14 +15,22 @@ import (
 
 	"app/commands"
 	"app/config"
+	"app/events"
 	"app/internal/auth"
 	"app/internal/web"
 	"app/routes"
 	"app/services"
 )
 
-// NewServer builds the Echo instance: middleware, then routes.
+// Boot registers the app's event listeners. NewServer and queue:work both
+// call it, once per Services.
+func Boot(s *services.Services) {
+	events.Register(s.Events, s)
+}
+
+// NewServer builds the Echo instance: boot, middleware, then routes.
 func NewServer(s *services.Services) *echo.Echo {
+	Boot(s)
 	e := echo.New()
 	e.Logger = s.Log
 	e.HTTPErrorHandler = web.ErrorHandler(s)
@@ -177,7 +185,7 @@ func Commands(cfg config.Config) []commands.Command {
 		&commands.Serve{Config: cfg, Log: log, NewServer: NewServer},
 		&commands.RouteList{Routes: Routes(cfg)},
 		&commands.Inspire{},
-		&commands.Work{Config: cfg, Log: log},
+		&commands.Work{Config: cfg, Log: log, Boot: Boot},
 		&commands.Migrate{DatabaseURL: cfg.DatabaseURL},
 		&commands.MigrateFresh{DatabaseURL: cfg.DatabaseURL},
 		&commands.MakeMigration{},

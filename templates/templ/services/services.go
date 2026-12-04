@@ -16,6 +16,7 @@ import (
 	"github.com/riverqueue/river"
 
 	"app/config"
+	"app/internal/events"
 	"app/internal/vite"
 	"app/public"
 )
@@ -30,6 +31,7 @@ type Services struct {
 	Sessions *scs.SessionManager
 	Vite     *vite.Vite
 	Log      *slog.Logger
+	Events   *events.Dispatcher
 
 	closers []func()
 }
@@ -58,7 +60,7 @@ func New(cfg config.Config, db *pgxpool.Pool, queue *river.Client[pgx.Tx], log *
 	if log == nil {
 		log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
-	s := &Services{Config: cfg, DB: db, Queue: queue, Log: log}
+	s := &Services{Config: cfg, DB: db, Queue: queue, Log: log, Events: events.New(queue, log)}
 
 	s.Sessions = scs.New()
 	// scs.New starts a cleanup goroutine for its default in-memory store;
@@ -89,6 +91,13 @@ func New(cfg config.Config, db *pgxpool.Pool, queue *river.Client[pgx.Tx], log *
 
 	s.Vite = vite.New(HotFile, public.Build, log)
 	return s
+}
+
+// SetQueue sets the River client, for services built before it existed
+// (queue:work creates its client from the workers Boot registers).
+func (s *Services) SetQueue(q *river.Client[pgx.Tx]) {
+	s.Queue = q
+	s.Events.SetQueue(q)
 }
 
 // Close stops background work started by New. It does not close DB or Queue;

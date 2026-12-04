@@ -8,6 +8,7 @@ import (
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 
+	"app/commands"
 	"app/internal/mail"
 	"app/jobs"
 )
@@ -44,7 +45,7 @@ func (c *Client) DrainJobs() {
 	ctx := context.Background()
 	client, err := river.NewClient(riverpgxv5.New(c.pool), &river.Config{
 		Queues:            map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 5}},
-		Workers:           jobs.All(jobs.Deps{Config: c.svc.Config, DB: c.pool, Mail: c.mail, Log: c.log}),
+		Workers:           commands.Workers(c.svc, jobs.Deps{Config: c.svc.Config, DB: c.pool, Mail: c.mail, Log: c.log}),
 		FetchCooldown:     10 * time.Millisecond,
 		FetchPollInterval: 10 * time.Millisecond,
 		Logger:            c.log,

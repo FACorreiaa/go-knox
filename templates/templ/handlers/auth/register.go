@@ -10,9 +10,10 @@ import (
 
 	"github.com/labstack/echo/v5"
 
+	"app/events"
 	"app/internal/auth"
+	ievents "app/internal/events"
 	"app/internal/web"
-	"app/jobs"
 	"app/models"
 	"app/services"
 	authviews "app/views/auth"
@@ -67,9 +68,9 @@ func Register(s *services.Services) echo.HandlerFunc {
 	}
 }
 
-// createAndQueue creates u and queues its verification email in one
-// transaction, so a user never exists without the job (nor the job without
-// the user).
+// createAndQueue creates u and dispatches UserRegistered in one
+// transaction, so a user never exists without its queued listeners (nor the
+// listeners without the user).
 func createAndQueue(ctx context.Context, s *services.Services, u *models.User) error {
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
@@ -79,7 +80,7 @@ func createAndQueue(ctx context.Context, s *services.Services, u *models.User) e
 	if err := models.CreateUser(ctx, tx, u); err != nil {
 		return err
 	}
-	if _, err := s.Queue.InsertTx(ctx, tx, jobs.SendVerificationEmailArgs{UserID: u.ID}, nil); err != nil {
+	if err := ievents.DispatchTx(ctx, s.Events, tx, events.UserRegistered{UserID: u.ID}); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

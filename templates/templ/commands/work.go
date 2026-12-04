@@ -13,6 +13,7 @@ import (
 	"app/database"
 	"app/internal/mail"
 	"app/jobs"
+	"app/services"
 )
 
 // Work runs the River workers and the periodic schedule until ctx is cancelled.
@@ -20,7 +21,11 @@ type Work struct {
 	Config config.Config
 	Log    *slog.Logger
 
-	// Workers and PeriodicJobs default to jobs.All and Schedule(). Tests set them.
+	// Boot registers the event listeners on the services before the workers
+	// are built (bootstrap.Boot).
+	Boot func(*services.Services)
+
+	// Workers and PeriodicJobs default to Workers(...) and Schedule(). Tests set them.
 	Workers      *river.Workers
 	PeriodicJobs []*river.PeriodicJob
 }
@@ -35,13 +40,19 @@ func (c *Work) Run(ctx context.Context, _ []string) error {
 	}
 	defer pool.Close()
 
+	s := services.New(c.Config, pool, nil, c.Log)
+	defer s.Close()
+	if c.Boot != nil {
+		c.Boot(s)
+	}
+
 	workers, periodic := c.Workers, c.PeriodicJobs
 	if workers == nil {
 		mailer, err := mail.FromConfig(c.Config, c.Log)
 		if err != nil {
 			return err
 		}
-		workers = jobs.All(jobs.Deps{Config: c.Config, DB: pool, Mail: mailer, Log: c.Log})
+		workers = Workers(s, jobs.Deps{Config: c.Config, DB: pool, Mail: mailer, Log: c.Log})
 	}
 	if periodic == nil {
 		periodic = Schedule()
@@ -56,6 +67,7 @@ func (c *Work) Run(ctx context.Context, _ []string) error {
 	if err != nil {
 		return fmt.Errorf("river client: %w", err)
 	}
+	s.SetQueue(client)
 	// Start gets a context that ignores ctx's cancellation: cancelling the
 	// context given to Start is an abrupt shutdown in River, which would cancel
 	// in-flight jobs and leave Stop nothing to drain.
