@@ -28,5 +28,10 @@ func Schedule() []*river.PeriodicJob {
 			func() (river.JobArgs, *river.InsertOpts) { return jobs.PruneTokensArgs{}, nil },
 			&river.PeriodicJobOpts{RunOnStart: true},
 		),
+		river.NewPeriodicJob(
+			river.PeriodicInterval(10*time.Minute),
+			func() (river.JobArgs, *river.InsertOpts) { return jobs.PruneBroadcastsArgs{}, nil },
+			&river.PeriodicJobOpts{RunOnStart: true},
+		),
 	}
 }

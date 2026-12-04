@@ -13,6 +13,7 @@ import (
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 	"github.com/riverqueue/river/rivertest"
 
+	"app/internal/broadcast"
 	"app/internal/events"
 	"app/tests"
 )
@@ -29,7 +30,7 @@ func newDispatcher(t *testing.T) *events.Dispatcher {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return events.New(q, nil)
+	return events.New(q, broadcast.New(tests.DB(t), q), nil)
 }
 
 func TestSyncListenersRunInOrderAndStopAtFirstError(t *testing.T) {
@@ -171,5 +172,52 @@ func TestAddWorkersRunsQueuedListener(t *testing.T) {
 	defer mu.Unlock()
 	if len(got) != 1 || got[0].N != 7 {
 		t.Fatalf("listener got %v, want [{7}]", got)
+	}
+}
+
+type shout struct{}
+
+func (shout) BroadcastOn() []string                { return []string{"c"} }
+func (shout) BroadcastAs() (string, string, error) { return "evt", "<p>x</p>", nil }
+
+func TestDispatchBroadcastsShouldBroadcastEvent(t *testing.T) {
+	ctx := context.Background()
+	pool := tests.DB(t)
+	d := newDispatcher(t)
+
+	if err := events.Dispatch(ctx, d, shout{}); err != nil {
+		t.Fatal(err)
+	}
+	var channel, event, data string
+	err := pool.QueryRow(ctx, `SELECT channel, event, data FROM broadcasts`).Scan(&channel, &event, &data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if channel != "c" || event != "evt" || data != "<p>x</p>" {
+		t.Fatalf("row = %q %q %q", channel, event, data)
+	}
+
+	if _, err := pool.Exec(ctx, `TRUNCATE broadcasts`); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := events.DispatchTx(ctx, d, tx, shout{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var rows, jobs int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM broadcasts`).Scan(&rows); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM river_job WHERE kind = 'broadcast'`).Scan(&jobs); err != nil {
+		t.Fatal(err)
+	}
+	if rows != 0 || jobs != 0 {
+		t.Fatalf("after rollback: %d rows, %d jobs; want none", rows, jobs)
 	}
 }

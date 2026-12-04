@@ -32,5 +32,7 @@ func All(d Deps) *river.Workers {
 	river.AddWorker(w, &SendPasswordResetWorker{Deps: d})
 	river.AddWorker(w, &PruneResetTokensWorker{Deps: d})
 	river.AddWorker(w, &PruneTokensWorker{Deps: d})
+	river.AddWorker(w, &BroadcastWorker{Deps: d})
+	river.AddWorker(w, &PruneBroadcastsWorker{Deps: d})
 	return w
 }

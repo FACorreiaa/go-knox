@@ -16,6 +16,7 @@ import (
 	"github.com/riverqueue/river"
 
 	"app/config"
+	"app/internal/broadcast"
 	"app/internal/events"
 	"app/internal/vite"
 	"app/public"
@@ -25,13 +26,14 @@ import (
 const HotFile = "public/hot"
 
 type Services struct {
-	Config   config.Config
-	DB       *pgxpool.Pool
-	Queue    *river.Client[pgx.Tx] // insert-only; workers run in queue:work
-	Sessions *scs.SessionManager
-	Vite     *vite.Vite
-	Log      *slog.Logger
-	Events   *events.Dispatcher
+	Config    config.Config
+	DB        *pgxpool.Pool
+	Queue     *river.Client[pgx.Tx] // insert-only; workers run in queue:work
+	Sessions  *scs.SessionManager
+	Vite      *vite.Vite
+	Log       *slog.Logger
+	Events    *events.Dispatcher
+	Broadcast *broadcast.Broadcaster
 
 	closers []func()
 }
@@ -60,7 +62,8 @@ func New(cfg config.Config, db *pgxpool.Pool, queue *river.Client[pgx.Tx], log *
 	if log == nil {
 		log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
-	s := &Services{Config: cfg, DB: db, Queue: queue, Log: log, Events: events.New(queue, log)}
+	b := broadcast.New(db, queue)
+	s := &Services{Config: cfg, DB: db, Queue: queue, Log: log, Broadcast: b, Events: events.New(queue, b, log)}
 
 	s.Sessions = scs.New()
 	// scs.New starts a cleanup goroutine for its default in-memory store;
@@ -98,6 +101,7 @@ func New(cfg config.Config, db *pgxpool.Pool, queue *river.Client[pgx.Tx], log *
 func (s *Services) SetQueue(q *river.Client[pgx.Tx]) {
 	s.Queue = q
 	s.Events.SetQueue(q)
+	s.Broadcast.SetQueue(q)
 }
 
 // Close stops background work started by New. It does not close DB or Queue;

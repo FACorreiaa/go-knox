@@ -50,6 +50,12 @@ type Config struct {
 	MailFromAddress string `env:"MAIL_FROM_ADDRESS" envDefault:"hello@example.com"`
 	// MailFromName defaults to AppName when empty.
 	MailFromName string `env:"MAIL_FROM_NAME"`
+
+	// BroadcastRetention is how long broadcast rows are kept before
+	// broadcasts:prune deletes them.
+	BroadcastRetention time.Duration `env:"BROADCAST_RETENTION" envDefault:"1h"`
+	// BroadcastHeartbeat is how often an idle event stream sends a comment.
+	BroadcastHeartbeat time.Duration `env:"BROADCAST_HEARTBEAT" envDefault:"20s"`
 }
 
 const keyPrefix = "base64:"

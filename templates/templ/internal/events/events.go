@@ -18,6 +18,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
+
+	"app/internal/broadcast"
 )
 
 // key identifies an event type without reflection: each E gets its own
@@ -33,6 +35,7 @@ type queuedListener struct {
 // Dispatcher holds the listeners of every event type.
 type Dispatcher struct {
 	log *slog.Logger
+	b   *broadcast.Broadcaster
 
 	mu         sync.RWMutex
 	queue      *river.Client[pgx.Tx]
@@ -43,10 +46,12 @@ type Dispatcher struct {
 }
 
 // New returns a dispatcher inserting queued listener jobs with queue, which
-// may be nil until SetQueue is called.
-func New(queue *river.Client[pgx.Tx], log *slog.Logger) *Dispatcher {
+// may be nil until SetQueue is called. Events implementing ShouldBroadcast are
+// published with b.
+func New(queue *river.Client[pgx.Tx], b *broadcast.Broadcaster, log *slog.Logger) *Dispatcher {
 	return &Dispatcher{
 		log:    log,
+		b:      b,
 		queue:  queue,
 		sync:   map[any][]func(context.Context, any) error{},
 		queued: map[any][]queuedListener{},
@@ -142,26 +147,50 @@ func dispatch[E any](ctx context.Context, d *Dispatcher, e E, tx pgx.Tx) error {
 			return err
 		}
 	}
-	if len(queued) == 0 {
-		return nil
-	}
-	if queue == nil {
-		return errors.New("events: queued listeners need a queue (SetQueue)")
-	}
-	payload, err := json.Marshal(e)
-	if err != nil {
-		return fmt.Errorf("events: encode %T: %w", e, err)
-	}
-	for _, q := range queued {
-		args := ListenerArgs{Name: q.name, Event: payload}
-		if tx != nil {
-			_, err = queue.InsertTx(ctx, tx, args, nil)
-		} else {
-			_, err = queue.Insert(ctx, args, nil)
+	if len(queued) > 0 {
+		if queue == nil {
+			return errors.New("events: queued listeners need a queue (SetQueue)")
 		}
+		payload, err := json.Marshal(e)
 		if err != nil {
-			return fmt.Errorf("events: queue listener %s: %w", q.name, err)
+			return fmt.Errorf("events: encode %T: %w", e, err)
 		}
+		for _, q := range queued {
+			args := ListenerArgs{Name: q.name, Event: payload}
+			if tx != nil {
+				_, err = queue.InsertTx(ctx, tx, args, nil)
+			} else {
+				_, err = queue.Insert(ctx, args, nil)
+			}
+			if err != nil {
+				return fmt.Errorf("events: queue listener %s: %w", q.name, err)
+			}
+		}
+	}
+	if sb, ok := any(e).(ShouldBroadcast); ok {
+		return publish(ctx, d.b, sb, tx)
 	}
 	return nil
+}
+
+// ShouldBroadcast is implemented by events that are also published to
+// broadcast channels, after the listeners ran.
+type ShouldBroadcast interface {
+	BroadcastOn() []string
+	BroadcastAs() (event, data string, err error)
+}
+
+func publish(ctx context.Context, b *broadcast.Broadcaster, sb ShouldBroadcast, tx pgx.Tx) error {
+	if b == nil {
+		return errors.New("events: broadcast events need a broadcaster")
+	}
+	event, data, err := sb.BroadcastAs()
+	if err != nil {
+		return fmt.Errorf("events: broadcast %T: %w", sb, err)
+	}
+	p := b.To(sb.BroadcastOn()...)
+	if tx != nil {
+		return p.SendTx(ctx, tx, event, data)
+	}
+	return p.Send(ctx, event, data)
 }

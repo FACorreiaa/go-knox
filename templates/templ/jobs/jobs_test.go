@@ -11,6 +11,7 @@ import (
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 	"github.com/riverqueue/river/rivertest"
 
+	"app/internal/broadcast"
 	"app/jobs"
 	"app/tests"
 )
@@ -78,7 +79,7 @@ func TestAllRegistersWorkers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range []river.JobArgs{jobs.ExampleArgs{}, jobs.InspireArgs{}, jobs.SendVerificationEmailArgs{}} {
+	for _, args := range []river.JobArgs{jobs.ExampleArgs{}, jobs.InspireArgs{}, jobs.SendVerificationEmailArgs{}, broadcast.SendArgs{}, jobs.PruneBroadcastsArgs{}} {
 		if _, err := client.Insert(ctx, args, nil); err != nil {
 			t.Errorf("%s: %v", args.Kind(), err)
 		}

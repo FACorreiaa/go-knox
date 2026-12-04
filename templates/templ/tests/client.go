@@ -41,6 +41,8 @@ func Config() config.Config {
 		Addr:                    ":0",
 		SessionLifetime:         2 * time.Hour,
 		SessionRememberLifetime: 720 * time.Hour,
+		BroadcastRetention:      time.Hour,
+		BroadcastHeartbeat:      20 * time.Second,
 		Key:                     []byte("goknox-test-key-0123456789abcdef"), // 32 bytes
 	}
 }
