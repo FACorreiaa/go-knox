@@ -181,7 +181,7 @@ func Commands(cfg config.Config) []commands.Command {
 		&commands.Migrate{DatabaseURL: cfg.DatabaseURL},
 		&commands.MigrateFresh{DatabaseURL: cfg.DatabaseURL},
 		&commands.MakeMigration{},
-		&commands.Seed{DatabaseURL: cfg.DatabaseURL},
+		&commands.Seed{DatabaseURL: cfg.DatabaseURL, Local: cfg.IsLocal()},
 		&commands.KeyGenerate{Out: os.Stdout},
 		&commands.TokenCreate{DatabaseURL: cfg.DatabaseURL, Out: os.Stdout},
 		&commands.TokenPrune{DatabaseURL: cfg.DatabaseURL, Out: os.Stdout},

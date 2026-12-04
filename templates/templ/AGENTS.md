@@ -24,7 +24,7 @@ A server-rendered app: Echo v5 routes, templ views, htmx + Alpine on the page, V
 Run with `go run . <command>` or `/app <command>` in the image. No argument means `serve`.
 
 - `serve`, `queue:work`, `migrate`, `migrate:fresh`, `db:seed`, `make:migration <name>`, `route:list`, `key:generate`, `token:create`, `token:prune`, `inspire`, `list`.
-- Dev loop: `npm run dev` (server and queue under air, plus Vite). Needs Postgres and Mailpit: `docker compose up -d db mailpit` (Mailpit UI: http://localhost:8025). `db:seed` creates `test@example.com` / `password`, already verified.
+- Dev loop: `npm run dev` (server and queue under air, plus Vite). Needs Postgres and Mailpit: `docker compose up -d db mailpit` (Mailpit UI: http://localhost:8025). `db:seed` creates `test@example.com` / `password`, already verified; outside `APP_ENV=local` it refuses unless given `--force`.
 - After editing any `.templ` file run `go tool templ generate`. Builds and tests fail on stale or missing `*_templ.go`.
 - Tests: `go test -p 1 ./...`. Vet: `go vet ./...`. Frontend: `npm run check`, `npm run types:check`, `npm run build`.
 
