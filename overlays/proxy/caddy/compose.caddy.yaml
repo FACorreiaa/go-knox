@@ -26,6 +26,9 @@ services:
   db:
     ports: !reset []
 
+  mailpit:
+    ports: !reset []
+
   app:
     ports: !reset []
     environment:

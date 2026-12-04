@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -13,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v5"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
@@ -54,6 +56,9 @@ type Client struct {
 	e       *echo.Echo
 	jar     http.CookieJar
 	headers http.Header
+	pool    *pgxpool.Pool
+	mail    *FakeMailer
+	log     *slog.Logger
 }
 
 // New builds the app against the test database. Requests carry
@@ -80,6 +85,9 @@ func New(t *testing.T, opts ...Option) *Client {
 		e:       bootstrap.NewServer(s),
 		jar:     jar,
 		headers: http.Header{"Sec-Fetch-Site": {"same-origin"}},
+		pool:    pool,
+		mail:    &FakeMailer{},
+		log:     log,
 	}
 }
 
@@ -122,6 +130,22 @@ func (c *Client) Get(path string) *Response { return c.do(http.MethodGet, path, 
 
 func (c *Client) GetJSON(path string) *Response {
 	return c.do(http.MethodGet, path, nil, http.Header{"Accept": {"application/json"}})
+}
+
+// PostJSON posts v encoded as a JSON body.
+func (c *Client) PostJSON(path string, v any) *Response {
+	c.t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		c.t.Fatalf("PostJSON: %v", err)
+	}
+	return c.do(http.MethodPost, path, bytes.NewReader(b),
+		http.Header{"Content-Type": {"application/json"}, "Accept": {"application/json"}})
+}
+
+// Delete sends DELETE with a JSON Accept header.
+func (c *Client) Delete(path string) *Response {
+	return c.do(http.MethodDelete, path, nil, http.Header{"Accept": {"application/json"}})
 }
 
 func (c *Client) PostForm(path string, v url.Values) *Response {

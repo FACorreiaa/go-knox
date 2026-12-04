@@ -4,6 +4,10 @@ import (
 	"context"
 	"testing"
 
+	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/riverdriver/riverpgxv5"
+
+	"app/jobs"
 	"app/tests"
 )
 
@@ -44,5 +48,27 @@ func TestDBTruncatesEveryTable(t *testing.T) {
 		if n == 0 {
 			t.Errorf("%s was truncated", tbl)
 		}
+	}
+}
+
+func TestDrainJobsRunsInsertedJobs(t *testing.T) {
+	ctx := context.Background()
+	c := tests.New(t)
+	pool := tests.DB(t)
+	ins, err := river.NewClient(riverpgxv5.New(pool), &river.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := ins.Insert(ctx, jobs.ExampleArgs{Message: "hi"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.DrainJobs()
+	var state string
+	if err := pool.QueryRow(ctx, `SELECT state FROM river_job WHERE id = $1`, res.Job.ID).Scan(&state); err != nil {
+		t.Fatal(err)
+	}
+	if state != "completed" {
+		t.Fatalf("state = %q, want completed", state)
 	}
 }

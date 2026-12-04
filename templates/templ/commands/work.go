@@ -11,6 +11,7 @@ import (
 
 	"app/config"
 	"app/database"
+	"app/internal/mail"
 	"app/jobs"
 )
 
@@ -36,7 +37,11 @@ func (c *Work) Run(ctx context.Context, _ []string) error {
 
 	workers, periodic := c.Workers, c.PeriodicJobs
 	if workers == nil {
-		workers = jobs.All(c.Log)
+		mailer, err := mail.FromConfig(c.Config, c.Log)
+		if err != nil {
+			return err
+		}
+		workers = jobs.All(jobs.Deps{Config: c.Config, DB: pool, Mail: mailer, Log: c.Log})
 	}
 	if periodic == nil {
 		periodic = Schedule()

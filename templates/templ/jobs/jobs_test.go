@@ -73,7 +73,7 @@ func TestAllRegistersWorkers(t *testing.T) {
 	pool := tests.DB(t)
 	client, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
 		Queues:  map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 1}},
-		Workers: jobs.All(slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))),
+		Workers: jobs.All(jobs.Deps{Config: tests.Config(), DB: pool, Log: slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))}),
 	})
 	if err != nil {
 		t.Fatal(err)

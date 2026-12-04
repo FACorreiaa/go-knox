@@ -34,6 +34,19 @@ type Config struct {
 	// DevKey is true when Key is the deterministic local fallback because
 	// APP_KEY was empty.
 	DevKey bool `env:"-"`
+
+	// MailMailer picks the driver: smtp or log (writes mail to the log).
+	MailMailer string `env:"MAIL_MAILER" envDefault:"smtp"`
+	MailHost   string `env:"MAIL_HOST" envDefault:"localhost"`
+	MailPort   int    `env:"MAIL_PORT" envDefault:"1025"`
+	// MailUsername and MailPassword enable SMTP auth when MailUsername is set.
+	MailUsername string `env:"MAIL_USERNAME"`
+	MailPassword string `env:"MAIL_PASSWORD"`
+	// MailEncryption is none, starttls or tls.
+	MailEncryption  string `env:"MAIL_ENCRYPTION" envDefault:"none"`
+	MailFromAddress string `env:"MAIL_FROM_ADDRESS" envDefault:"hello@example.com"`
+	// MailFromName defaults to AppName when empty.
+	MailFromName string `env:"MAIL_FROM_NAME"`
 }
 
 const keyPrefix = "base64:"

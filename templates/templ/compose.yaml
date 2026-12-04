@@ -13,6 +13,8 @@ x-app: &app
     # Plain http://localhost needs non-Secure cookies. Set APP_ENV=production
     # in .env when serving over HTTPS.
     APP_ENV: ${APP_ENV:-local}
+    # Mailpit by default. Set COMPOSE_MAIL_HOST to use another SMTP host.
+    MAIL_HOST: ${COMPOSE_MAIL_HOST:-mailpit}
 
 services:
   db:
@@ -31,6 +33,15 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
+    restart: unless-stopped
+
+  # Catches all outgoing mail in dev. UI at http://localhost:8025.
+  mailpit:
+    image: axllent/mailpit:v1.29
+    ports:
+      # Loopback only: Docker-published ports bypass ufw.
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
     restart: unless-stopped
 
   migrate:

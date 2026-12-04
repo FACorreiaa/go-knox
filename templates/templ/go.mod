@@ -1,6 +1,6 @@
 module app
 
-go 1.26.0
+go 1.26.10
 
 ignore ./node_modules
 
@@ -15,6 +15,7 @@ require (
 	github.com/pressly/goose/v3 v3.30.2
 	github.com/riverqueue/river v0.51.2
 	github.com/riverqueue/river/riverdriver/riverpgxv5 v0.51.2
+	github.com/wneessen/go-mail v0.8.2
 	golang.org/x/crypto v0.59.0
 )
 
