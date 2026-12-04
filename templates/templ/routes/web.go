@@ -30,6 +30,10 @@ func Web(e *echo.Echo, s *services.Services) {
 	e.POST("/register", authhandlers.Register(s), guest, web.Throttle(10, time.Hour, web.KeyIP))
 	e.GET("/login", authhandlers.ShowLogin(s), guest)
 	e.POST("/login", authhandlers.Login(s), guest, web.Throttle(5, time.Minute, web.KeyIPEmail))
+	e.GET("/forgot-password", authhandlers.ShowForgotPassword(s), guest)
+	e.POST("/forgot-password", authhandlers.ForgotPassword(s), guest, web.Throttle(3, time.Minute, web.KeyIPEmail))
+	e.GET("/reset-password/:token", authhandlers.ShowResetPassword(s), guest)
+	e.POST("/reset-password", authhandlers.ResetPassword(s), guest)
 
 	authed := auth.RequireAuth(s.Sessions)
 	e.POST("/logout", authhandlers.Logout(s), authed)

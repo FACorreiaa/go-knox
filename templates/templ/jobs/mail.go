@@ -13,6 +13,7 @@ import (
 
 	"github.com/riverqueue/river"
 
+	"app/internal/auth"
 	"app/internal/mail"
 	"app/internal/signed"
 	"app/models"
@@ -70,6 +71,53 @@ func (w *SendVerificationEmailWorker) Work(ctx context.Context, job *river.Job[S
 		To:      u.Email,
 		Subject: "Verify your email address",
 		Text:    mailviews.VerifyEmailText(appName, link),
+		HTML:    html.String(),
+	})
+}
+
+// SendPasswordResetArgs carries only the email. The worker looks the user up
+// and creates the token, so the plaintext token never lands in river_job and
+// the enqueueing handler does the same work for known and unknown addresses.
+type SendPasswordResetArgs struct {
+	Email string `json:"email"`
+}
+
+func (SendPasswordResetArgs) Kind() string { return "send_password_reset" }
+
+// SendPasswordResetWorker mails a reset link to a registered address.
+type SendPasswordResetWorker struct {
+	river.WorkerDefaults[SendPasswordResetArgs]
+	Deps Deps
+}
+
+func (w *SendPasswordResetWorker) Work(ctx context.Context, job *river.Job[SendPasswordResetArgs]) error {
+	u, err := models.FindUserByEmail(ctx, w.Deps.DB, job.Args.Email)
+	if errors.Is(err, models.ErrNotFound) {
+		w.Deps.Log.Debug("password reset requested for unknown email")
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	token, err := auth.CreateResetToken(ctx, w.Deps.DB, u.Email)
+	if err != nil {
+		return err
+	}
+	base, err := url.Parse(w.Deps.Config.AppURL)
+	if err != nil {
+		return fmt.Errorf("APP_URL: %w", err)
+	}
+	link := base.JoinPath("/reset-password", token).String() + "?email=" + url.QueryEscape(strings.ToLower(u.Email))
+
+	appName := w.Deps.Config.AppName
+	var html bytes.Buffer
+	if err := mailviews.ResetPassword(appName, link).Render(ctx, &html); err != nil {
+		return err
+	}
+	return w.Deps.Mail.Send(ctx, mail.Message{
+		To:      u.Email,
+		Subject: "Reset your password",
+		Text:    mailviews.ResetPasswordText(appName, link),
 		HTML:    html.String(),
 	})
 }

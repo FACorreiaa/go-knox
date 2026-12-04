@@ -35,21 +35,11 @@ func Register(s *services.Services) echo.HandlerFunc {
 		if name == "" {
 			errs["name"] = "The name field is required."
 		}
-		switch {
-		case email == "":
-			errs["email"] = "The email field is required."
-		case !strings.Contains(email, "@"):
-			errs["email"] = "The email must be a valid email address."
-		case len(email) > 255:
-			errs["email"] = "The email must not be greater than 255 characters."
+		if msg := validateEmail(email); msg != "" {
+			errs["email"] = msg
 		}
-		switch {
-		case len(password) < 8:
-			errs["password"] = "The password must be at least 8 characters."
-		case len(password) > 72:
-			errs["password"] = "The password must not be greater than 72 bytes."
-		case password != c.FormValue("password_confirmation"):
-			errs["password"] = "The password confirmation does not match."
+		if msg := validatePassword(password, c.FormValue("password_confirmation")); msg != "" {
+			errs["password"] = msg
 		}
 
 		ctx := c.Request().Context()
@@ -92,4 +82,32 @@ func createAndQueue(ctx context.Context, s *services.Services, u *models.User) e
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+// validateEmail returns the first problem with a normalised (trimmed,
+// lowercased) email, or "".
+func validateEmail(email string) string {
+	switch {
+	case email == "":
+		return "The email field is required."
+	case !strings.Contains(email, "@"):
+		return "The email must be a valid email address."
+	case len(email) > 255:
+		return "The email must not be greater than 255 characters."
+	}
+	return ""
+}
+
+// validatePassword applies the 8..72 byte and confirmation rules shared by
+// registration and password reset. It returns the first problem, or "".
+func validatePassword(password, confirmation string) string {
+	switch {
+	case len(password) < 8:
+		return "The password must be at least 8 characters."
+	case len(password) > 72:
+		return "The password must not be greater than 72 bytes."
+	case password != confirmation:
+		return "The password confirmation does not match."
+	}
+	return ""
 }
