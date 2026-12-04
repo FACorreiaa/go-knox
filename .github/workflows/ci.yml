@@ -1,0 +1,41 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    # No Postgres service: ref-test and e2e start their own via docker compose
+    # (ref-test as project goknox-ref on 54329, e2e as goknox-e2e on 54339).
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            templates/templ/go.sum
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      # Compares archive contents, not bytes: gzip output depends on the Go version.
+      - name: Embedded archives are up to date
+        run: make pack-check
+
+      - name: CLI tests
+        run: make test
+
+      - name: Reference app tests
+        run: make ref-test
+
+      - name: End to end
+        run: make e2e
