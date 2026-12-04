@@ -18,6 +18,10 @@ import (
 type Work struct {
 	Config config.Config
 	Log    *slog.Logger
+
+	// Workers and PeriodicJobs default to jobs.All and Schedule(). Tests set them.
+	Workers      *river.Workers
+	PeriodicJobs []*river.PeriodicJob
 }
 
 func (*Work) Name() string        { return "queue:work" }
@@ -30,16 +34,27 @@ func (c *Work) Run(ctx context.Context, _ []string) error {
 	}
 	defer pool.Close()
 
+	workers, periodic := c.Workers, c.PeriodicJobs
+	if workers == nil {
+		workers = jobs.All(c.Log)
+	}
+	if periodic == nil {
+		periodic = Schedule()
+	}
+
 	client, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
 		Queues:       map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 10}},
-		Workers:      jobs.All(c.Log),
-		PeriodicJobs: Schedule(),
+		Workers:      workers,
+		PeriodicJobs: periodic,
 		Logger:       c.Log,
 	})
 	if err != nil {
 		return fmt.Errorf("river client: %w", err)
 	}
-	if err := client.Start(ctx); err != nil {
+	// Start gets a context that ignores ctx's cancellation: cancelling the
+	// context given to Start is an abrupt shutdown in River, which would cancel
+	// in-flight jobs and leave Stop nothing to drain.
+	if err := client.Start(context.WithoutCancel(ctx)); err != nil {
 		return fmt.Errorf("start queue: %w", err)
 	}
 	c.Log.Info("queue:work started")

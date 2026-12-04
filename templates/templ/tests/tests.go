@@ -44,11 +44,16 @@ func DB(t *testing.T) *pgxpool.Pool {
 	return pool
 }
 
-func setup(ctx context.Context) (*pgxpool.Pool, error) {
-	raw := os.Getenv("TEST_DATABASE_URL")
-	if raw == "" {
-		raw = defaultTestURL
+// DatabaseURL is the test database URL (TEST_DATABASE_URL or the default).
+func DatabaseURL() string {
+	if raw := os.Getenv("TEST_DATABASE_URL"); raw != "" {
+		return raw
 	}
+	return defaultTestURL
+}
+
+func setup(ctx context.Context) (*pgxpool.Pool, error) {
+	raw := DatabaseURL()
 	u, err := url.Parse(raw)
 	if err != nil {
 		return nil, fmt.Errorf("parse TEST_DATABASE_URL: %w", err)

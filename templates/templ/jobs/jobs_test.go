@@ -65,15 +65,22 @@ func TestInspireWorker(t *testing.T) {
 	}
 }
 
+// Inserting through a client that has Workers set fails for a kind with no
+// registered worker, so a worker missing from jobs.All is caught here.
+// Add each new args type to this list.
 func TestAllRegistersWorkers(t *testing.T) {
-	// A worker missing from All makes river.NewClient fail on insert-only checks
-	// only when queues are set, so build a full client.
+	ctx := context.Background()
 	pool := tests.DB(t)
-	_, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
+	client, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
 		Queues:  map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 1}},
 		Workers: jobs.All(slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))),
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, args := range []river.JobArgs{jobs.ExampleArgs{}, jobs.InspireArgs{}} {
+		if _, err := client.Insert(ctx, args, nil); err != nil {
+			t.Errorf("%s: %v", args.Kind(), err)
+		}
 	}
 }
