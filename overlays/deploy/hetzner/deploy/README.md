@@ -12,10 +12,10 @@ This guide assumes the Caddy proxy overlay (`Caddyfile`, `compose.caddy.yaml`, `
    - `APP_ENV=production` (Secure cookies; the app must then be reached over HTTPS)
    - `APP_DOMAIN=app.example.com` (the Caddy site address)
    - `APP_URL=https://app.example.com`
-   - `DATABASE_URL` for your Postgres. The compose `db` service is fine for a small box; compose already points the app at `db:5432`, so `DATABASE_URL` in `.env` only matters if you run without that override.
-   - `TRUSTED_PROXIES`: the compose network (`172.28.0.0/24`, fixed in `compose.caddy.yaml`) plus the Cloudflare ranges from https://www.cloudflare.com/ips/ (comma-separated), so real client IPs are read from `X-Forwarded-For`.
+   - `POSTGRES_PASSWORD`: a strong password for the compose `db` service. The app's in-container `DATABASE_URL` is built from it. To use an external or managed Postgres instead, set `COMPOSE_DATABASE_URL` (compose overrides `DATABASE_URL` with it) and drop the `db` service. The plain `DATABASE_URL` in `.env` is only for host-side tools.
+   - `TRUSTED_PROXIES`: leave unset. It defaults to the compose network (`172.28.0.0/24`, fixed in `compose.caddy.yaml`), i.e. Caddy only. Caddy trusts the Cloudflare ranges in `caddy/cloudflare.caddy` and reads the client IP from `CF-Connecting-IP`, then sends it to the app in `X-Forwarded-For`. Trusting Cloudflare ranges in the app itself would be useless. Refresh `caddy/cloudflare.caddy` from https://www.cloudflare.com/ips-v4 and https://www.cloudflare.com/ips-v6 now and then.
 5. **Start.** `docker compose -f compose.yaml -f compose.caddy.yaml up -d --build`. Bring the stack down first if it was already running without the overlay, because the network subnet changes.
-6. **Firewall.** Allow 22 (SSH) and allow 80/443 only from the Cloudflare IP ranges (Hetzner Cloud Firewall or `ufw`). Postgres (`DB_PORT`) is published on the host by `compose.yaml`: block it in the firewall, or remove the `ports:` entry for `db`.
+6. **Firewall.** Use the Hetzner Cloud Firewall (it filters before traffic reaches the host): allow 22 and allow 80/443 only from the Cloudflare IP ranges. Do not rely on `ufw`: Docker-published ports bypass it (iptables DOCKER chains); host-level rules would have to go in `DOCKER-USER`. The Caddy overlay publishes only 80/443; the db and app ports are not published, and `compose.yaml` alone binds Postgres to 127.0.0.1.
 
 ## Local check without Cloudflare
 

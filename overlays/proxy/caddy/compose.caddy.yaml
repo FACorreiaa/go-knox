@@ -15,18 +15,22 @@ services:
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./caddy/tls.caddy:/etc/caddy/tls.caddy:ro
+      - ./caddy/cloudflare.caddy:/etc/caddy/cloudflare.caddy:ro
       - ./deploy/certs:/certs:ro
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
       - app
 
+  # Nothing but Caddy is published: no direct app or database access.
+  db:
+    ports: !reset []
+
   app:
     ports: !reset []
     environment:
-      # The fixed subnet below is Caddy's address range. Append the
-      # Cloudflare ranges (https://www.cloudflare.com/ips/) in .env when
-      # Cloudflare proxies the site.
+      # Only Caddy (the fixed subnet below) is trusted. Caddy itself trusts
+      # Cloudflare, so the app sees the real client IP in X-Forwarded-For.
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-172.28.0.0/24}
 
 networks:

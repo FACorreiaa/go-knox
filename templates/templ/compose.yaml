@@ -7,7 +7,8 @@ x-app: &app
   build: .
   env_file: .env
   environment: &app-env
-    DATABASE_URL: postgres://postgres:postgres@db:5432/app?sslmode=disable
+    # Set COMPOSE_DATABASE_URL to use an external Postgres instead of the db service.
+    DATABASE_URL: ${COMPOSE_DATABASE_URL:-postgres://postgres:${POSTGRES_PASSWORD:-postgres}@db:5432/app?sslmode=disable}
     # Plain http://localhost needs non-Secure cookies. Set APP_ENV=production
     # in .env when serving over HTTPS.
     APP_ENV: ${APP_ENV:-local}
@@ -18,9 +19,10 @@ services:
     environment:
       POSTGRES_DB: app
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
     ports:
-      - "${DB_PORT:-54329}:5432"
+      # Loopback only: Docker-published ports bypass ufw.
+      - "127.0.0.1:${DB_PORT:-54329}:5432"
     volumes:
       - pgdata:/var/lib/postgresql
     healthcheck:

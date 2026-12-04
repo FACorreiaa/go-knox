@@ -1,6 +1,16 @@
 # Reverse proxy in front of the app. The site address is APP_DOMAIN
 # (localhost when unset). TLS comes from caddy/tls.caddy: `tls internal` by
 # default (local, self-signed), or a Cloudflare Origin CA pair in production.
+{
+	servers {
+		# Cloudflare edge ranges (refresh from https://www.cloudflare.com/ips/).
+		# Caddy then takes the client IP from CF-Connecting-IP and passes it to
+		# the app in X-Forwarded-For. Harmless locally: no request comes from them.
+		import /etc/caddy/cloudflare.caddy
+		client_ip_headers CF-Connecting-IP X-Forwarded-For
+	}
+}
+
 {$APP_DOMAIN:localhost} {
 	encode zstd gzip
 	reverse_proxy app:8080

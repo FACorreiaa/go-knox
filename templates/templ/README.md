@@ -22,7 +22,7 @@ docker compose up -d --build
 curl localhost:8080/up         # ok
 ```
 
-Services: `db` (Postgres 18), `migrate` (one-shot), `app` (`serve`) and `worker` (`queue:work`). Inside compose `DATABASE_URL` points at `db:5432`, overriding the localhost value in `.env`.
+Services: `db` (Postgres 18), `migrate` (one-shot), `app` (`serve`) and `worker` (`queue:work`). Inside compose `DATABASE_URL` points at `db:5432`, built from `POSTGRES_PASSWORD` (or `COMPOSE_DATABASE_URL` for an external Postgres), overriding the localhost value in `.env`. Postgres is bound to 127.0.0.1 only.
 
 The image sets `APP_ENV=production`, which makes cookies Secure, so it needs HTTPS. The local compose file passes `APP_ENV` from `.env` (default `local`) so the session and CSRF cookies work over plain `http://localhost`. Set `APP_ENV=production` in `.env` when serving over HTTPS.
 
@@ -30,4 +30,4 @@ Tear down with `docker compose down -v` (`-v` also deletes the database volume).
 
 ## Configuration
 
-See `.env.example`: `APP_NAME`, `APP_ENV`, `APP_URL`, `APP_ADDR`, `DATABASE_URL`, `SESSION_LIFETIME`, `TRUSTED_PROXIES`, `VITE_DEV_URL`, `DB_PORT`, `LOG_LEVEL`.
+See `.env.example`: `APP_NAME`, `APP_ENV`, `APP_URL`, `APP_ADDR`, `POSTGRES_PASSWORD`, `DATABASE_URL`, `SESSION_LIFETIME`, `TRUSTED_PROXIES`, `VITE_DEV_URL`, `DB_PORT`, `LOG_LEVEL`.
