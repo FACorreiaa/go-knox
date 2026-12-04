@@ -4,6 +4,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"time"
 
@@ -19,7 +20,8 @@ type Config struct {
 	DatabaseURL     string        `env:"DATABASE_URL" envDefault:"postgres://postgres:postgres@localhost:54329/app?sslmode=disable"`
 	SessionLifetime time.Duration `env:"SESSION_LIFETIME" envDefault:"120m"`
 	TrustedProxies  []string      `env:"TRUSTED_PROXIES" envSeparator:","`
-	ViteDevURL      string        `env:"VITE_DEV_URL"`
+	// LogLevel is debug, info, warn or error (any case). The zero value is info.
+	LogLevel slog.Level `env:"LOG_LEVEL" envDefault:"info"`
 }
 
 // Load reads .env (if present) and then parses the environment.

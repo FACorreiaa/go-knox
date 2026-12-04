@@ -121,7 +121,7 @@ func Routes(cfg config.Config) func() echo.Routes {
 
 // Commands is the one list of every CLI command.
 func Commands(cfg config.Config) []commands.Command {
-	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: cfg.LogLevel}))
 	return []commands.Command{
 		&commands.Serve{Config: cfg, Log: log, NewServer: NewServer},
 		&commands.RouteList{Routes: Routes(cfg)},
