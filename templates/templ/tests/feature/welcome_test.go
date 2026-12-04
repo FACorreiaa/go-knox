@@ -2,6 +2,7 @@ package feature_test
 
 import (
 	"bytes"
+	"context"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -10,7 +11,11 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/riverqueue/river/riverdriver/riverpgxv5"
+	"github.com/riverqueue/river/rivertest"
+
 	"app/internal/vite"
+	"app/jobs"
 	"app/public"
 	"app/services"
 	"app/tests"
@@ -138,4 +143,10 @@ func TestStatelessRoutesSetNoCookies(t *testing.T) {
 	if sc := c.Get("/").AssertOK().Header.Values("Set-Cookie"); len(sc) == 0 {
 		t.Error("GET / set no cookies; expected the _csrf cookie")
 	}
+}
+
+func TestPingEnqueues(t *testing.T) {
+	c := tests.New(t)
+	c.PostForm("/welcome/ping", nil).AssertOK()
+	rivertest.RequireInserted(context.Background(), t, riverpgxv5.New(tests.DB(t)), &jobs.ExampleArgs{}, nil)
 }

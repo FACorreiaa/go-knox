@@ -126,6 +126,7 @@ func Commands(cfg config.Config) []commands.Command {
 		&commands.Serve{Config: cfg, Log: log, NewServer: NewServer},
 		&commands.RouteList{Routes: Routes(cfg)},
 		&commands.Inspire{},
+		&commands.Work{Config: cfg, Log: log},
 		&commands.Migrate{DatabaseURL: cfg.DatabaseURL},
 		&commands.MigrateFresh{DatabaseURL: cfg.DatabaseURL},
 		&commands.MakeMigration{},
