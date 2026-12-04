@@ -2,6 +2,7 @@ package feature_test
 
 import (
 	"bytes"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -10,6 +11,7 @@ import (
 	"testing/fstest"
 
 	"app/internal/vite"
+	"app/public"
 	"app/services"
 	"app/tests"
 )
@@ -107,7 +109,33 @@ func TestBuildNotShadowing(t *testing.T) {
 
 func TestAssetsOnlyUnderBuild(t *testing.T) {
 	c := tests.New(t)
-	c.Get("/manifest.json").AssertStatus(http.StatusNotFound)
-	c.Get("/build/.gitkeep").AssertStatus(http.StatusOK)
 	c.Get("/favicon.ico").AssertOK()
+
+	// Whatever the build holds (a Vite build may replace .gitkeep), it is
+	// served under /build/ and nowhere else.
+	entries, err := fs.ReadDir(public.Build, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if e.Type().IsRegular() {
+			c.Get("/build/" + e.Name()).AssertOK()
+			c.Get("/" + e.Name()).AssertStatus(http.StatusNotFound)
+			return
+		}
+	}
+	t.Skip("public/build has no files")
+}
+
+// Health checks and assets skip sessions and CSRF: no cookies are set.
+func TestStatelessRoutesSetNoCookies(t *testing.T) {
+	c := tests.New(t).WithoutFetchMetadata()
+	for _, p := range []string{"/up", "/favicon.ico"} {
+		if sc := c.Get(p).AssertOK().Header.Values("Set-Cookie"); len(sc) != 0 {
+			t.Errorf("%s set cookies: %v", p, sc)
+		}
+	}
+	if sc := c.Get("/").AssertOK().Header.Values("Set-Cookie"); len(sc) == 0 {
+		t.Error("GET / set no cookies; expected the _csrf cookie")
+	}
 }
