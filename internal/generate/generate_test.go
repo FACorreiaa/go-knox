@@ -2,11 +2,14 @@ package generate
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
+	"github.com/FACorreiaa/go-knox/internal/assets"
 	"github.com/FACorreiaa/go-knox/internal/pack"
 )
 
@@ -182,5 +185,76 @@ func TestRunIntoEmptyDirFailureLeavesItEmpty(t *testing.T) {
 	}
 	if sib, _ := os.ReadDir(parent); len(sib) != 1 {
 		t.Fatalf("temp dir left behind: %v", sib)
+	}
+}
+
+// Generates from the embedded archives (so it also fails on stale archives;
+// run make pack) and checks every place the app's identity is written.
+func TestRunRealAssets(t *testing.T) {
+	target := filepath.Join(t.TempDir(), "shop")
+	o := Options{Dir: target, Module: "example.com/shop", AppName: `My "Shop"`}
+	if err := runFrom(o, assets.Templ, assets.Overlays, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	read := func(p string) string {
+		t.Helper()
+		b, err := os.ReadFile(filepath.Join(target, filepath.FromSlash(p)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+
+	err := filepath.WalkDir(target, func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !(strings.HasSuffix(p, ".go") || strings.HasSuffix(p, ".templ")) {
+			return err
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		for i, l := range strings.Split(string(b), "\n") {
+			if strings.Contains(l, `"app/`) {
+				t.Errorf("%s:%d still references the app module: %s", p, i+1, l)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if gm := read("go.mod"); !strings.HasPrefix(gm, "module example.com/shop\n") {
+		t.Errorf("go.mod starts %q", gm[:min(len(gm), 40)])
+	}
+	for _, p := range []string{"package.json", "package-lock.json"} {
+		var pkg struct {
+			Name     string
+			Packages map[string]struct{ Name string }
+		}
+		if err := json.Unmarshal([]byte(read(p)), &pkg); err != nil {
+			t.Fatalf("%s: %v", p, err)
+		}
+		if pkg.Name != "my-shop" {
+			t.Errorf("%s name = %q, want my-shop", p, pkg.Name)
+		}
+		if root, ok := pkg.Packages[""]; p == "package-lock.json" && (!ok || root.Name != "my-shop") {
+			t.Errorf(`%s packages[""].name = %q, want my-shop`, p, root.Name)
+		}
+	}
+	if env := read(".env.example"); !strings.Contains(env, "\nAPP_NAME='My \"Shop\"'\n") && !strings.HasPrefix(env, "APP_NAME='My \"Shop\"'\n") {
+		t.Errorf(".env.example APP_NAME line wrong:\n%s", env)
+	}
+	if a := read("AGENTS.md"); strings.Contains(a, "Module name is `app`") {
+		t.Error("AGENTS.md still says the module name is app")
+	}
+	if r := read("README.md"); !strings.HasPrefix(r, "# My \"Shop\"\n") {
+		t.Errorf("README.md title: %q", strings.SplitN(r, "\n", 2)[0])
+	}
+	if c := read("compose.yaml"); regexp.MustCompile(`(?m)^\s*image:\s*app\s*$`).MatchString(c) {
+		t.Error("compose.yaml pins a fixed image: app tag")
+	}
+	for _, p := range []string{"Caddyfile", "compose.caddy.yaml", "deploy/README.md"} {
+		read(p)
 	}
 }

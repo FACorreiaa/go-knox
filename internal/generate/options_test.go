@@ -24,6 +24,11 @@ func TestValidate(t *testing.T) {
 		{name: "bad module space", in: Options{Dir: "x", Module: "My App"}, wantErr: "invalid module path", contain: true},
 		{name: "bad module slash", in: Options{Dir: "x", Module: "foo bar/baz"}, wantErr: "invalid module path", contain: true},
 		{name: "no dir", in: Options{}, wantErr: "target directory required"},
+		{name: "quoted name", in: Options{Dir: "x", AppName: `My "Shop"`}, want: Options{Dir: "x", Module: "x", AppName: `My "Shop"`, UI: "templ", Proxy: "caddy", Deploy: "hetzner"}},
+		{name: "name with newline", in: Options{Dir: "x", AppName: "My\nShop"}, wantErr: "invalid app name", contain: true},
+		{name: "name with tab", in: Options{Dir: "x", AppName: "My\tShop"}, wantErr: "invalid app name", contain: true},
+		{name: "name unrepresentable in .env", in: Options{Dir: "x", AppName: `Bob's "Shop"`}, wantErr: "invalid app name", contain: true},
+		{name: "name ending in backslash", in: Options{Dir: "x", AppName: `Bob's \`}, wantErr: "invalid app name", contain: true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

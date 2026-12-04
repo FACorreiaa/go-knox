@@ -2,7 +2,11 @@ package generate
 
 import (
 	"bytes"
+	"encoding/json"
+	"errors"
 	"regexp"
+	"strings"
+	"unicode"
 )
 
 var (
@@ -12,7 +16,11 @@ var (
 	// spec inside an import ( ... ) block
 	blockSpec = regexp.MustCompile(`^(\s*(?:[\w.]+\s+)?)"app(/[^"]*)?"`)
 	envName   = regexp.MustCompile(`(?m)^APP_NAME=.*$`)
-	pkgName   = regexp.MustCompile(`"name"(\s*):(\s*)"[^"]*"`)
+	pkgName   = regexp.MustCompile(`"name"(\s*):(\s*)"(?:[^"\\]|\\.)*"`)
+	// the template's own name in package-lock.json: top level and packages[""]
+	lockName = regexp.MustCompile(`"name"(\s*):(\s*)"app"`)
+	envPlain = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
+	npmBad   = regexp.MustCompile(`[^a-z0-9._~-]+`)
 )
 
 // RewriteGoMod replaces only the `module app` line.
@@ -66,19 +74,94 @@ func subImport(re *regexp.Regexp, line []byte, module string) []byte {
 	return append(out, line[m[1]:]...)
 }
 
-func rewriteEnvExample(src []byte, appName string) []byte {
-	return envName.ReplaceAllLiteral(src, []byte("APP_NAME="+appName))
+// checkAppName rejects names that cannot be written to .env.example so that
+// both godotenv and docker compose read them back unchanged.
+func checkAppName(name string) error {
+	if strings.IndexFunc(name, unicode.IsControl) >= 0 {
+		return errors.New("contains a control character")
+	}
+	// Single quotes are literal in both parsers. A name with a ' needs double
+	// quotes, and godotenv 1.5 mis-parses a double-quoted value whose last
+	// character is an escaped " or \.
+	if strings.Contains(name, "'") && (strings.HasSuffix(name, `"`) || strings.HasSuffix(name, `\`)) {
+		return errors.New(`contains ' and ends with " or \, which .env cannot hold`)
+	}
+	return nil
 }
 
-// rewritePackageJSON replaces the value of the first "name" key.
+// envValue renders name as a .env value: bare when plain, single-quoted
+// (literal: no escapes, no $ expansion) otherwise, and double-quoted with \,
+// " and $ escaped only when it contains a '. See checkAppName.
+func envValue(name string) string {
+	switch {
+	case envPlain.MatchString(name):
+		return name
+	case !strings.Contains(name, "'"):
+		return "'" + name + "'"
+	default:
+		r := strings.NewReplacer(`\`, `\\`, `"`, `\"`, `$`, `\$`)
+		return `"` + r.Replace(name) + `"`
+	}
+}
+
+func rewriteEnvExample(src []byte, appName string) []byte {
+	return envName.ReplaceAllLiteral(src, []byte("APP_NAME="+envValue(appName)))
+}
+
+// npmName turns an app name into a valid npm package name: lowercase,
+// only [a-z0-9._~-], no leading . or _, at most 214 characters, "app" if
+// nothing is left.
+func npmName(appName string) string {
+	n := npmBad.ReplaceAllString(strings.ToLower(appName), "-")
+	n = strings.TrimLeft(n, "._-")
+	if len(n) > 214 {
+		n = n[:214]
+	}
+	n = strings.TrimRight(n, "._-")
+	if n == "" {
+		return "app"
+	}
+	return n
+}
+
+// jsonString is s as a JSON string literal.
+func jsonString(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
+}
+
+// rewritePackageJSON replaces the value of the first "name" key (the
+// template's top-level one) with the npm form of appName.
 func rewritePackageJSON(src []byte, appName string) []byte {
-	done := false
-	return pkgName.ReplaceAllFunc(src, func(m []byte) []byte {
-		if done {
-			return m
-		}
-		done = true
-		sub := pkgName.FindSubmatch(m)
-		return []byte(`"name"` + string(sub[1]) + ":" + string(sub[2]) + `"` + appName + `"`)
-	})
+	loc := pkgName.FindSubmatchIndex(src)
+	if loc == nil {
+		return src
+	}
+	out := append([]byte{}, src[:loc[0]]...)
+	out = append(out, `"name"`...)
+	out = append(out, src[loc[2]:loc[3]]...)
+	out = append(out, ':')
+	out = append(out, src[loc[4]:loc[5]]...)
+	out = append(out, jsonString(npmName(appName))...)
+	return append(out, src[loc[1]:]...)
+}
+
+// rewritePackageLock replaces the template's root package name ("app", at the
+// top level and in packages[""]) with the npm form of appName. Dependencies
+// never carry that name, so their "name" keys are untouched.
+func rewritePackageLock(src []byte, appName string) []byte {
+	name := jsonString(npmName(appName))
+	return lockName.ReplaceAll(src, []byte(`"name"${1}:${2}`+strings.ReplaceAll(name, "$", "$$")))
+}
+
+// rewriteReadme replaces a leading "# title" line with "# appName".
+func rewriteReadme(src []byte, appName string) []byte {
+	if !bytes.HasPrefix(src, []byte("# ")) {
+		return src
+	}
+	rest := []byte{}
+	if i := bytes.IndexByte(src, '\n'); i >= 0 {
+		rest = src[i:]
+	}
+	return append([]byte("# "+appName), rest...)
 }

@@ -199,6 +199,10 @@ func rewriteTree(root string, o Options) error {
 			fn = func(b []byte) []byte { return rewriteEnvExample(b, o.AppName) }
 		case name == "package.json" && filepath.Dir(p) == root:
 			fn = func(b []byte) []byte { return rewritePackageJSON(b, o.AppName) }
+		case name == "package-lock.json" && filepath.Dir(p) == root:
+			fn = func(b []byte) []byte { return rewritePackageLock(b, o.AppName) }
+		case name == "README.md" && filepath.Dir(p) == root:
+			fn = func(b []byte) []byte { return rewriteReadme(b, o.AppName) }
 		default:
 			return nil
 		}

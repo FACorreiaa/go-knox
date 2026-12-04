@@ -67,5 +67,8 @@ func (o *Options) Validate() error {
 	if err := module.CheckImportPath(o.Module); err != nil {
 		return fmt.Errorf("invalid module path %q: %w", o.Module, err)
 	}
+	if err := checkAppName(o.AppName); err != nil {
+		return fmt.Errorf("invalid app name %q: %w", o.AppName, err)
+	}
 	return nil
 }

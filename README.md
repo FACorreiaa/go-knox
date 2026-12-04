@@ -21,7 +21,7 @@ goknox new <dir> [--module m] [--name n] [--ui templ] [--proxy caddy] [--deploy 
 | Flag | Default | Phase-1 values |
 | --- | --- | --- |
 | `--module` | the directory name | any valid Go import path, e.g. `example.com/shop` |
-| `--name` | the directory name | free text; sets `APP_NAME` in `.env.example` and the `package.json` name |
+| `--name` | the directory name | free text; sets `APP_NAME` in `.env.example` (quoted as needed), the generated `README.md` title, and the `package.json` / `package-lock.json` name as an npm-safe slug (`My Shop` becomes `my-shop`). Control characters are rejected, as is a name that contains `'` and ends with `"` or `\` (`.env` cannot hold it). |
 | `--ui` | `templ` | `templ` |
 | `--proxy` | `caddy` | `caddy` |
 | `--deploy` | `hetzner` | `hetzner` |
