@@ -1,0 +1,13 @@
+root = "."
+tmp_dir = "tmp/air"
+
+[build]
+pre_cmd = ["go tool templ generate"]
+cmd = "go build -o ./tmp/air/main ."
+bin = "./tmp/air/main"
+args_bin = ["serve"]
+include_ext = ["go", "templ"]
+exclude_regex = ["_templ\\.go$"]
+exclude_dir = ["node_modules", "public", "tmp"]
+send_interrupt = true
+kill_delay = "500ms"

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -29,6 +30,11 @@ func TestWelcomeRenders(t *testing.T) {
 		AssertSee(`hx-post="/welcome/ping"`).
 		AssertSee(`bg-indigo-600`).
 		AssertSee(`x-data="{ open: false }"`)
+
+	// The embedded build only exists after `npm run build`.
+	if _, err := os.Stat("../../public/build/manifest.json"); err == nil {
+		c.Get("/").AssertOK().AssertSee("/build/assets/")
+	}
 }
 
 // Review Focus 4: no manifest and no hot file still renders, omits the asset
