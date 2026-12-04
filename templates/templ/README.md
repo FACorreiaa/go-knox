@@ -30,7 +30,7 @@ Services: `db` (Postgres 18), `mailpit` (dev SMTP catcher, UI on http://localhos
 
 The image sets `APP_ENV=production`, which makes cookies Secure, so it needs HTTPS. The local compose file passes `APP_ENV` from `.env` (default `local`) so the session and CSRF cookies work over plain `http://localhost`. Set `APP_ENV=production` in `.env` when serving over HTTPS.
 
-Outside `APP_ENV=local` the app requires `APP_KEY`: run `docker compose run --rm app key:generate` and paste the output into `.env`.
+Outside `APP_ENV=local` the app requires `APP_KEY`: run `docker compose run --rm --no-deps -e APP_ENV=local app key:generate` (`APP_ENV=local` is needed because the command itself loads config; `--no-deps` skips the db and migrate chain) and paste the output into `.env`.
 
 Tear down with `docker compose down -v` (`-v` also deletes the database volume).
 

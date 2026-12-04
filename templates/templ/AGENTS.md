@@ -34,7 +34,7 @@ Run with `go run . <command>` or `/app <command>` in the image. No argument mean
 - Nothing registers itself. Every route, job, command, seeder and migration is listed by hand in an explicit list. No reflection, no `init()` registries.
 - Check sibling files first and match them. Keep functions short and names domain-oriented; comment only a non-obvious why.
 - `APP_ENV` defaults to `local` (cookies not Secure). The Docker image sets `APP_ENV=production`, which needs HTTPS.
-- `APP_KEY` signs URLs (verification and reset links) and is required when `APP_ENV` is not `local`. Generate one with `go run . key:generate` (or `docker compose run --rm app key:generate`) and paste it into `.env`. The image sets `APP_ENV=production`, so any container run outside compose needs `APP_KEY`.
+- `APP_KEY` signs URLs (verification and reset links) and is required when `APP_ENV` is not `local`. Generate one with `go run . key:generate` (or `docker compose run --rm --no-deps -e APP_ENV=local app key:generate`) and paste it into `.env`. The image sets `APP_ENV=production`, so any container run outside compose needs `APP_KEY`.
 - `MAIL_MAILER=log` logs full message bodies, including verification and reset links. Use it for development only.
 - Rate limits (`web.Throttle`) are per instance and held in memory: they reset on restart and are not shared between replicas.
 - `/api` uses bearer tokens (`token:create`, `POST /api/tokens`), not sessions or CSRF. Browser routes use the session and CSRF.
