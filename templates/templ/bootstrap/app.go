@@ -2,6 +2,7 @@
 package bootstrap
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"net"
@@ -28,7 +29,7 @@ func NewServer(s *services.Services) *echo.Echo {
 	e.IPExtractor = ipExtractor(s.Config.TrustedProxies, s.Log)
 
 	e.Use(middleware.Recover())
-	e.Use(middleware.RequestLogger())
+	e.Use(requestLogger())
 	e.Use(skip(stateless, web.Sessions(s.Sessions)))
 	e.Use(skip(stateless, auth.LoadUser(s.Sessions, s.DB)))
 	e.Use(middleware.CSRFWithConfig(middleware.CSRFConfig{
@@ -47,6 +48,53 @@ func NewServer(s *services.Services) *echo.Echo {
 	routes.Web(e, s)
 	routes.API(e.Group("/api"), s)
 	return e
+}
+
+// requestLogger is Echo's middleware.RequestLogger with the same fields and
+// levels, except that a /reset-password/<token> URI is logged as
+// "/reset-password/[redacted]", without its query: the path holds a live
+// reset token and the query the account's email.
+func requestLogger() echo.MiddlewareFunc {
+	return middleware.RequestLoggerWithConfig(middleware.RequestLoggerConfig{
+		LogLatency:       true,
+		LogRemoteIP:      true,
+		LogHost:          true,
+		LogMethod:        true,
+		LogURI:           true,
+		LogRequestID:     true,
+		LogUserAgent:     true,
+		LogStatus:        true,
+		LogContentLength: true,
+		LogResponseSize:  true,
+		// As RequestLogger: the error goes to the error handler, so the
+		// logged status is the one sent.
+		HandleError: true,
+		LogValuesFunc: func(c *echo.Context, v middleware.RequestLoggerValues) error {
+			uri := v.URI
+			if strings.HasPrefix(c.Request().URL.Path, "/reset-password/") {
+				uri = "/reset-password/[redacted]"
+			}
+			level, msg := slog.LevelInfo, "REQUEST"
+			attrs := []slog.Attr{
+				slog.String("method", v.Method),
+				slog.String("uri", uri),
+				slog.Int("status", v.Status),
+				slog.Duration("latency", v.Latency),
+				slog.String("host", v.Host),
+				slog.String("bytes_in", v.ContentLength),
+				slog.Int64("bytes_out", v.ResponseSize),
+				slog.String("user_agent", v.UserAgent),
+				slog.String("remote_ip", v.RemoteIP),
+				slog.String("request_id", v.RequestID),
+			}
+			if v.Error != nil {
+				level, msg = slog.LevelError, "REQUEST_ERROR"
+				attrs = append(attrs, slog.String("error", v.Error.Error()))
+			}
+			c.Logger().LogAttrs(context.Background(), level, msg, attrs...)
+			return nil
+		},
+	})
 }
 
 // stateless requests (assets, health check, /api) skip sessions and CSRF, so they
