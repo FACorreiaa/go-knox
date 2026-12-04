@@ -2,6 +2,7 @@
 package auth
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -10,6 +11,7 @@ import (
 
 	"app/internal/auth"
 	"app/internal/web"
+	"app/jobs"
 	"app/models"
 	"app/services"
 	authviews "app/views/auth"
@@ -57,7 +59,7 @@ func Register(s *services.Services) echo.HandlerFunc {
 				return err
 			}
 			u := &models.User{Name: name, Email: email, Password: hash}
-			switch err := models.CreateUser(ctx, s.DB, u); {
+			switch err := createAndQueue(ctx, s, u); {
 			case errors.Is(err, models.ErrEmailTaken):
 				errs["email"] = "The email has already been taken."
 			case err != nil:
@@ -72,4 +74,22 @@ func Register(s *services.Services) echo.HandlerFunc {
 		}
 		return web.Render(c, http.StatusUnprocessableEntity, authviews.Register(web.NewPage(c, s, "Register"), name, email, errs))
 	}
+}
+
+// createAndQueue creates u and queues its verification email in one
+// transaction, so a user never exists without the job (nor the job without
+// the user).
+func createAndQueue(ctx context.Context, s *services.Services, u *models.User) error {
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := models.CreateUser(ctx, tx, u); err != nil {
+		return err
+	}
+	if _, err := s.Queue.InsertTx(ctx, tx, jobs.SendVerificationEmailArgs{UserID: u.ID}, nil); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }

@@ -78,7 +78,7 @@ func TestAllRegistersWorkers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range []river.JobArgs{jobs.ExampleArgs{}, jobs.InspireArgs{}} {
+	for _, args := range []river.JobArgs{jobs.ExampleArgs{}, jobs.InspireArgs{}, jobs.SendVerificationEmailArgs{}} {
 		if _, err := client.Insert(ctx, args, nil); err != nil {
 			t.Errorf("%s: %v", args.Kind(), err)
 		}

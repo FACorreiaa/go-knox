@@ -22,12 +22,19 @@ func validRegister() url.Values {
 func TestRegisterCreatesUserAndLogsIn(t *testing.T) {
 	c := tests.New(t)
 	assertRedirect(t, c.PostForm("/register", validRegister()), "/dashboard")
-	c.Get("/dashboard").AssertOK().AssertSee("Ada Lovelace").AssertSee("Welcome!")
+	// Logged in, but unverified: the dashboard sends the user to the notice,
+	// which shows the welcome flash.
+	assertRedirect(t, c.Get("/dashboard"), "/verify-email")
+	c.Get("/verify-email").AssertOK().AssertSee("Welcome!")
 
 	u, err := models.FindUserByEmail(context.Background(), tests.DB(t), "ada@example.com")
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := models.MarkEmailVerified(context.Background(), tests.DB(t), u.ID); err != nil {
+		t.Fatal(err)
+	}
+	c.Get("/dashboard").AssertOK().AssertSee("Ada Lovelace")
 	if u.Email != "ada@example.com" {
 		t.Fatalf("email stored as %q", u.Email)
 	}

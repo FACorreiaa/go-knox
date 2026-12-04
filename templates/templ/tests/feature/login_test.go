@@ -17,7 +17,7 @@ var csrfValue = regexp.MustCompile(`name="_csrf" value="[^"]*"`)
 
 func TestLoginSuccessRedirectsToIntended(t *testing.T) {
 	c := tests.New(t)
-	u := createUser(t)
+	u := createUser(t, verified)
 	assertRedirect(t, c.Get("/dashboard"), "/login")
 	c.Get("/login").AssertOK().AssertSee("Log in")
 	assertRedirect(t, c.PostForm("/login", loginForm(u.Email, "password")), "/dashboard")

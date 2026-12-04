@@ -28,5 +28,6 @@ func All(d Deps) *river.Workers {
 	w := river.NewWorkers()
 	river.AddWorker(w, &ExampleWorker{Log: d.Log})
 	river.AddWorker(w, &InspireWorker{Log: d.Log})
+	river.AddWorker(w, &SendVerificationEmailWorker{Deps: d})
 	return w
 }

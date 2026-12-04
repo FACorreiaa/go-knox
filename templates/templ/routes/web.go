@@ -33,7 +33,13 @@ func Web(e *echo.Echo, s *services.Services) {
 
 	authed := auth.RequireAuth(s.Sessions)
 	e.POST("/logout", authhandlers.Logout(s), authed)
-	e.GET("/dashboard", dashboard.Show(s), authed) // Task 6 adds RequireVerified
+	verified := auth.RequireVerified()
+	e.GET("/dashboard", dashboard.Show(s), authed, verified)
+
+	e.GET("/verify-email", authhandlers.ShowVerifyNotice(s), authed)
+	e.POST("/email/verification-notification", authhandlers.ResendVerification(s), authed,
+		web.Throttle(6, time.Minute, authhandlers.KeyUserID))
+	e.GET("/verify-email/:id/:hash", authhandlers.Verify(s), authed)
 
 	e.GET("/up", func(c *echo.Context) error { return c.String(http.StatusOK, "ok") })
 
