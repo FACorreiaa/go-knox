@@ -34,10 +34,11 @@ Run with `go run . <command>` or `/app <command>` in the image. No argument mean
 - Nothing registers itself. Every route, job, command, seeder and migration is listed by hand in an explicit list. No reflection, no `init()` registries.
 - Check sibling files first and match them. Keep functions short and names domain-oriented; comment only a non-obvious why.
 - `APP_ENV` defaults to `local` (cookies not Secure). The Docker image sets `APP_ENV=production`, which needs HTTPS.
-- `APP_KEY` signs URLs (verification and reset links) and is required when `APP_ENV` is not `local`. Generate one with `go run . key:generate` (or `docker compose run --rm --no-deps -e APP_ENV=local app key:generate`) and paste it into `.env`. The image sets `APP_ENV=production`, so any container run outside compose needs `APP_KEY`.
+- `APP_KEY` signs URLs (email-verification links) and is required when `APP_ENV` is not `local`. Password-reset links carry random tokens stored (hashed) in the database, not signatures, so rotating `APP_KEY` invalidates outstanding verification links only. Generate one with `go run . key:generate` (or `docker compose run --rm --no-deps -e APP_ENV=local app key:generate`) and paste it into `.env`. The image sets `APP_ENV=production`, so any container run outside compose needs `APP_KEY`.
 - `SESSION_LIFETIME` is an idle (sliding) timeout: `auth.LoadUser` extends a logged-in session to now+`SESSION_LIFETIME` once less than half is left. A "remember me" login instead lasts `SESSION_REMEMBER_LIFETIME`, absolute, from login.
 - `MAIL_MAILER=log` logs full message bodies, including verification and reset links. Use it for development only.
 - Rate limits (`web.Throttle`) are per instance and held in memory: they reset on restart and are not shared between replicas.
+- Emails are unique case-insensitively, through a unique index on `lower(email)`.
 - `/api` uses bearer tokens (`token:create`, `POST /api/tokens`), not sessions or CSRF. Browser routes use the session and CSRF.
 - New pages' `<main>` use `w-full flex-1`: the layout body is a flex column.
 
@@ -49,7 +50,7 @@ Run with `go run . <command>` or `/app <command>` in the image. No argument mean
 - **Command**: implement `commands.Command` (`Name`, `Description`, `Run`) in `commands/`, then add it to `bootstrap.Commands`.
 - **Seeder**: add a `seeders.Seeder` to `seeders.All`. Seeders must be safe to run repeatedly.
 - **Guarded route**: attach guards per route in `routes.Web`: `auth.RequireAuth(s.Sessions)` for signed-in users, `auth.RequireVerified()` after it for verified emails, `auth.RequireGuest()` for login-style pages. For rate limits add `web.Throttle(limit, per, key)`. In `routes.API` use `auth.RequireToken(s.DB)`.
-- **Mail**: add a templ template in `views/mail/`, then a job in `jobs/` (args plus worker, registered in `jobs.All`) that builds a `mail.Message` and calls `Deps.Mailer.Send`. Handlers only enqueue the job; mail is never sent inline in a request.
+- **Mail**: add a templ template in `views/mail/`, then a job in `jobs/` (args plus worker, registered in `jobs.All`) that builds a `mail.Message` and calls `Deps.Mail.Send`. Handlers only enqueue the job; mail is never sent inline in a request.
 - **Policy**: add a function to `policies/` returning nil or `policies.ErrForbidden`, and call it from the handler: `if err := policies.UpdateUser(ctx, actor, target); err != nil { return err }`.
 - **View**: add a `.templ` file, run `go tool templ generate`, render with `web.Render`.
 

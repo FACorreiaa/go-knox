@@ -12,7 +12,7 @@ This guide assumes the Caddy proxy overlay (`Caddyfile`, `compose.caddy.yaml`, `
    - `APP_ENV=production` (Secure cookies; the app must then be reached over HTTPS)
    - `APP_DOMAIN=app.example.com` (the Caddy site address)
    - `APP_URL=https://app.example.com`
-   - `APP_KEY`: required outside local. Generate it (before or after setting `APP_ENV=production`; the command needs `APP_ENV=local` because it loads config, and `--no-deps` keeps compose from starting db and migrate) with `docker compose run --rm --no-deps -e APP_ENV=local app key:generate` and paste the output into `.env`. It signs verification and reset links; changing it invalidates links already sent.
+   - `APP_KEY`: required outside local. Generate it (before or after setting `APP_ENV=production`; the command needs `APP_ENV=local` because it loads config, and `--no-deps` keeps compose from starting db and migrate) with `docker compose run --rm --no-deps -e APP_ENV=local app key:generate` and paste the output into `.env`. It signs email-verification links only; changing it invalidates verification links already sent. Password-reset links are random tokens stored in the database and are not affected.
    - Mail: set real `MAIL_MAILER=smtp`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_ENCRYPTION` and `MAIL_FROM_ADDRESS`, and set `COMPOSE_MAIL_HOST` to the same SMTP host (compose points `MAIL_HOST` at the `mailpit` service unless `COMPOSE_MAIL_HOST` is set). Never use `MAIL_MAILER=log` in production: it logs message bodies including links. Mailpit is a dev tool and starts by default, so keep it from starting with a `compose.override.yaml`. A service whose profile is never activated does not start. Compose only auto-loads this file when no `-f` is given, so pass it explicitly in every production compose command (step 5):
      ```yaml
      services:
@@ -24,6 +24,8 @@ This guide assumes the Caddy proxy overlay (`Caddyfile`, `compose.caddy.yaml`, `
    - `TRUSTED_PROXIES`: leave unset. It defaults to the compose network (`172.28.0.0/24`, fixed in `compose.caddy.yaml`), i.e. Caddy only. Caddy trusts the Cloudflare ranges in `caddy/cloudflare.caddy` resolves the client IP from `CF-Connecting-IP`, and the Caddyfile sends exactly that IP to the app (`header_up X-Forwarded-For {client_ip}`). Trusting Cloudflare ranges in the app itself would be useless. Refresh `caddy/cloudflare.caddy` from https://www.cloudflare.com/ips-v4 and https://www.cloudflare.com/ips-v6 now and then.
 5. **Start.** `docker compose -f compose.yaml -f compose.caddy.yaml -f compose.override.yaml up -d --build`. Bring the stack down first if it was already running without the overlay, because the network subnet changes.
 6. **Firewall.** Use the Hetzner Cloud Firewall (it filters before traffic reaches the host): allow 22 and allow 80/443 only from the Cloudflare IP ranges. Do not rely on `ufw`: Docker-published ports bypass it (iptables DOCKER chains); host-level rules would have to go in `DOCKER-USER`. The Caddy overlay publishes only 80/443; the db and app ports are not published, and `compose.yaml` alone binds Postgres to 127.0.0.1.
+
+Rate limits (login, registration, password reset, email verification, API tokens) are counted per app instance, in memory: they reset when the app restarts and are not shared between replicas. With more than one app container each one allows the full limit.
 
 ## Local check without Cloudflare
 
