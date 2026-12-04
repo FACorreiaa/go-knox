@@ -1,6 +1,8 @@
 package web
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"net/http"
 	"strings"
 	"time"
@@ -32,8 +34,10 @@ func Throttle(limit int, per time.Duration, key func(c *echo.Context) string) ec
 // KeyIP keys a throttle on the client IP.
 func KeyIP(c *echo.Context) string { return c.RealIP() }
 
-// KeyIPEmail keys a throttle on the client IP and the lowercased "email"
-// form field, so one address cannot lock out every user behind a shared IP.
+// KeyIPEmail keys a throttle on the client IP and the trimmed, lowercased
+// "email" form field, so one address cannot lock out every user behind a
+// shared IP. The email is hashed, so a key's size does not depend on input.
 func KeyIPEmail(c *echo.Context) string {
-	return c.RealIP() + "|" + strings.ToLower(strings.TrimSpace(c.FormValue("email")))
+	sum := sha256.Sum256([]byte(strings.ToLower(strings.TrimSpace(c.FormValue("email")))))
+	return c.RealIP() + "|" + hex.EncodeToString(sum[:])
 }
