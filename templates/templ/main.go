@@ -7,6 +7,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"app/bootstrap"
 	"app/commands"
 	"app/config"
 )
@@ -21,14 +22,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	// TODO(task 7): replace with bootstrap.Commands(cfg).
-	all := []commands.Command{
-		&commands.Inspire{},
-		&commands.Migrate{DatabaseURL: cfg.DatabaseURL},
-		&commands.MigrateFresh{DatabaseURL: cfg.DatabaseURL},
-		&commands.MakeMigration{},
-		&commands.Seed{DatabaseURL: cfg.DatabaseURL},
-	}
+	all := bootstrap.Commands(cfg)
 
 	if err := commands.Dispatch(ctx, all, os.Args[1:], os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, err)

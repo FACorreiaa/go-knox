@@ -1,0 +1,134 @@
+// Package bootstrap assembles the HTTP server and the command list.
+package bootstrap
+
+import (
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"strings"
+
+	"github.com/labstack/echo/v5"
+	"github.com/labstack/echo/v5/middleware"
+
+	"app/commands"
+	"app/config"
+	"app/internal/web"
+	"app/routes"
+	"app/services"
+)
+
+// NewServer builds the Echo instance: middleware, then routes.
+func NewServer(s *services.Services) *echo.Echo {
+	e := echo.New()
+	e.Logger = s.Log
+	e.HTTPErrorHandler = web.ErrorHandler(s)
+	e.IPExtractor = ipExtractor(s.Config.TrustedProxies, s.Log)
+
+	e.Use(middleware.Recover())
+	e.Use(middleware.RequestLogger())
+	e.Use(skip(stateless, echo.WrapMiddleware(s.Sessions.LoadAndSave)))
+	e.Use(middleware.CSRFWithConfig(middleware.CSRFConfig{
+		Skipper:        stateless,
+		TokenLookup:    "header:X-CSRF-Token,form:_csrf",
+		CookiePath:     "/",
+		CookieHTTPOnly: true,
+		CookieSecure:   !s.Config.IsLocal(),
+		CookieSameSite: http.SameSiteLaxMode,
+		// A missing token is a 400 by default; any CSRF failure is a 403 here.
+		ErrorHandler: func(_ *echo.Context, err error) error {
+			return echo.NewHTTPError(http.StatusForbidden, "CSRF token mismatch").Wrap(err)
+		},
+	}))
+
+	routes.Web(e, s)
+	routes.API(e.Group("/api"), s)
+	return e
+}
+
+// stateless requests (assets, health check) skip sessions and CSRF, so they
+// never touch the session table.
+func stateless(c *echo.Context) bool {
+	p := c.Request().URL.Path
+	return strings.HasPrefix(p, "/build/") || p == "/up" || p == "/favicon.ico"
+}
+
+func skip(skipper func(*echo.Context) bool, mw echo.MiddlewareFunc) echo.MiddlewareFunc {
+	return func(next echo.HandlerFunc) echo.HandlerFunc {
+		wrapped := mw(next)
+		return func(c *echo.Context) error {
+			if skipper(c) {
+				return next(c)
+			}
+			return wrapped(c)
+		}
+	}
+}
+
+// ipExtractor trusts X-Forwarded-For only from the configured proxies. With
+// none configured the peer address is used as is.
+func ipExtractor(proxies []string, log *slog.Logger) echo.IPExtractor {
+	opts := []echo.TrustOption{
+		echo.TrustLoopback(false),
+		echo.TrustLinkLocal(false),
+		echo.TrustPrivateNet(false),
+	}
+	n := 0
+	for _, p := range proxies {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		ipNet, err := parseCIDR(p)
+		if err != nil {
+			log.Warn("TRUSTED_PROXIES: ignoring invalid entry", "entry", p, "error", err)
+			continue
+		}
+		opts = append(opts, echo.TrustIPRange(ipNet))
+		n++
+	}
+	if n == 0 {
+		return echo.ExtractIPDirect()
+	}
+	return echo.ExtractIPFromXFFHeader(opts...)
+}
+
+func parseCIDR(s string) (*net.IPNet, error) {
+	if strings.Contains(s, "/") {
+		_, n, err := net.ParseCIDR(s)
+		return n, err
+	}
+	ip := net.ParseIP(s)
+	if ip == nil {
+		return nil, fmt.Errorf("not an IP or CIDR")
+	}
+	bits := 128
+	if ip.To4() != nil {
+		ip, bits = ip.To4(), 32
+	}
+	return &net.IPNet{IP: ip, Mask: net.CIDRMask(bits, bits)}, nil
+}
+
+// Routes returns a function listing the routes of a server built without a
+// database, for route:list.
+func Routes(cfg config.Config) func() echo.Routes {
+	return func() echo.Routes {
+		s := services.New(cfg, nil, nil, nil) // no DB: sessions in memory, never used
+		return NewServer(s).Router().Routes()
+	}
+}
+
+// Commands is the one list of every CLI command.
+func Commands(cfg config.Config) []commands.Command {
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	return []commands.Command{
+		&commands.Serve{Config: cfg, Log: log, NewServer: NewServer},
+		&commands.RouteList{Routes: Routes(cfg)},
+		&commands.Inspire{},
+		&commands.Migrate{DatabaseURL: cfg.DatabaseURL},
+		&commands.MigrateFresh{DatabaseURL: cfg.DatabaseURL},
+		&commands.MakeMigration{},
+		&commands.Seed{DatabaseURL: cfg.DatabaseURL},
+	}
+}

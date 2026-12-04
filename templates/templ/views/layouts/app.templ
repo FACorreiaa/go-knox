@@ -1,0 +1,47 @@
+package layouts
+
+import (
+	"app/internal/vite"
+	"app/views/components"
+)
+
+// Page is what every full-page view needs from the request.
+type Page struct {
+	Title     string
+	AppName   string
+	CSRFToken string
+	Vite      *vite.Vite
+	FlashKind string
+	FlashMsg  string
+}
+
+// hxHeaders makes htmx send the CSRF token on every request it issues.
+func hxHeaders(token string) (string, error) {
+	return templ.JSONString(map[string]string{"X-CSRF-Token": token})
+}
+
+func title(p Page) string {
+	if p.Title == "" || p.Title == p.AppName {
+		return p.AppName
+	}
+	return p.Title + " · " + p.AppName
+}
+
+templ App(p Page) {
+	<!DOCTYPE html>
+	<html lang="en" class="h-full">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<title>{ title(p) }</title>
+			<link rel="icon" href="/favicon.ico"/>
+			if p.Vite != nil {
+				@vite.Assets(p.Vite, "resources/js/app.ts")
+			}
+		</head>
+		<body class="h-full bg-gray-50 text-gray-900 antialiased" hx-headers={ hxHeaders(p.CSRFToken) }>
+			@components.Flash(p.FlashKind, p.FlashMsg)
+			{ children... }
+		</body>
+	</html>
+}
