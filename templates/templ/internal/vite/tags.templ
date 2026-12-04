@@ -1,0 +1,6 @@
+package vite
+
+// Assets renders the Vite tags for the given entries.
+templ Assets(v *Vite, entries ...string) {
+	@templ.Raw(string(v.Tags(entries...)))
+}
