@@ -94,7 +94,7 @@ Tests use a real database: `go test -p 1 ./...` against `TEST_DATABASE_URL` (def
 ## Roadmap
 
 1. **Phase 1 (this release):** `goknox new` with flags, the templ reference app, Dockerfile, compose, the Caddy overlay and the Hetzner deploy guide.
-2. **Phase 2:** auth, events and listeners, broadcasting (SSE) (done), durable workflows on DBOS, and interactive prompts when flags are missing.
+2. **Phase 2:** auth, events and listeners, broadcasting (SSE; both done), durable workflows on DBOS, and interactive prompts when flags are missing.
 3. **Phase 3:** the Inertia + React UI (`--ui inertia`).
 4. **Phase 4:** the remaining overlays: `--proxy nginx`, `--deploy k8s`, `--deploy aws` and `--deploy cloudflare`.
 
