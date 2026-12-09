@@ -118,28 +118,30 @@ func TestStreamWithoutCursorDoesNotReplay(t *testing.T) {
 func TestHandoffNoDuplicate(t *testing.T) {
 	c, s := replayClient(t)
 	const n = 5
+	ctx := context.Background()
+	// Row 1 is already past the hub when the stream subscribes: only replay
+	// can deliver it.
+	send(t, s, "c", "e", "0")
+	syncHub(t, s)
+	// Row 2 is committed without a NOTIFY: replay sees it, and the hub
+	// delivers it live too at the next notification (row 3's), after the
+	// stream subscribed. Live must drop it.
+	if _, err := s.DB.Exec(ctx, `INSERT INTO broadcasts (channel, event, data) VALUES ('c', 'e', '1')`); err != nil {
+		t.Fatal(err)
+	}
+	// The stream has subscribed once its headers arrive; its replay runs
+	// after that, while rows 3..5 are published.
+	st := c.Stream("/broadcast?channels=c&last_event_id=0")
 	errc := make(chan error, 1)
-	first := make(chan struct{})
 	go func() {
 		defer close(errc)
-		for i := range n {
-			if err := s.Broadcast.To("c").Send(context.Background(), "e", strconv.Itoa(i)); err != nil {
+		for i := 2; i < n; i++ {
+			if err := s.Broadcast.To("c").Send(ctx, "e", strconv.Itoa(i)); err != nil {
 				errc <- err
 				return
 			}
-			if i == 0 {
-				close(first)
-			}
 		}
 	}()
-	// Connect once one row is committed, so replay is needed, while the
-	// rest are published across the subscribe/replay handoff.
-	select {
-	case <-first:
-	case err := <-errc:
-		t.Fatal(err)
-	}
-	st := c.Stream("/broadcast?channels=c&last_event_id=0")
 	var got []int64
 	for len(got) < n {
 		got = append(got, idOf(t, nextEvent(t, st)))
@@ -147,7 +149,7 @@ func TestHandoffNoDuplicate(t *testing.T) {
 	if err := <-errc; err != nil {
 		t.Fatal(err)
 	}
-	rows, err := s.DB.Query(context.Background(), `SELECT id FROM broadcasts WHERE channel = 'c' ORDER BY id`)
+	rows, err := s.DB.Query(ctx, `SELECT id FROM broadcasts WHERE channel = 'c' ORDER BY id`)
 	if err != nil {
 		t.Fatal(err)
 	}
