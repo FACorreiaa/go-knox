@@ -67,8 +67,13 @@ func TestParseCursor(t *testing.T) {
 		{"0", "", 0, true, false},
 		{"42", "", 42, true, false},
 		{"", "42", 42, true, false},
-		{"7", "42", 42, true, false}, // query beats header
-		{"abc", "42", 42, true, false},
+		// Both set: the larger, the newer (ids are monotonic).
+		{"7", "42", 42, true, false},
+		{"9", "3", 9, true, false},
+		{"3", "9", 9, true, false},
+		{"0", "0", 0, true, false},
+		{"abc", "42", 0, false, true}, // either one malformed is an error
+		{"x", "3", 0, false, true},
 		{"42", "", 42, true, false},
 		{"9223372036854775807", "", 9223372036854775807, true, false},
 		{"abc", "", 0, false, true},

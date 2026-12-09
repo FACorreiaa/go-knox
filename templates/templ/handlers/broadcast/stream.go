@@ -139,9 +139,12 @@ func stillAuthorised(s *services.Services, ctx context.Context, u *models.User) 
 
 // replay writes what the client missed after last: a reset event if that is
 // gone (lastSent is then 0: live delivers everything), else up to
-// replayPage messages. lastSent is the highest id the client now has. If
-// more is true it also wrote retry: 0 and the stream should end, so the
-// client reconnects for the next page.
+// replayPage messages. lastSent is the highest id the client now has: the
+// last one replayed, or the cursor itself when nothing was. The cursor
+// counts because the client already has every id up to it, and the hub may
+// still deliver some of those live after the subscribe. If more is true it
+// also wrote retry: 0 and the stream should end, so the client reconnects
+// for the next page.
 func replay(ctx context.Context, s *services.Services, w http.ResponseWriter,
 	channels []string, last int64) (lastSent int64, more bool, err error) {
 	reset, err := bcast.CursorState(ctx, s.DB, last)

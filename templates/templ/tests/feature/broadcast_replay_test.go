@@ -78,12 +78,28 @@ func TestReplayWithQuery(t *testing.T) {
 	id1 := send(t, s, "c", "e", "one")
 	id2 := send(t, s, "c", "e", "two")
 	id3 := send(t, s, "c", "e", "three")
-	// The query wins over the header.
-	st := c.WithHeader("Last-Event-ID", itoa(id2)).Stream("/broadcast?channels=c&last_event_id=" + itoa(id1))
+	st := c.Stream("/broadcast?channels=c&last_event_id=" + itoa(id1))
 	wantID(t, nextEvent(t, st), id2)
 	wantID(t, nextEvent(t, st), id3)
 	id4 := send(t, s, "c", "e", "four")
 	wantID(t, nextEvent(t, st), id4)
+}
+
+func TestReplayCursorIsLargerOfHeaderAndQuery(t *testing.T) {
+	c, s := replayClient(t)
+	id1 := send(t, s, "c", "e", "one")
+	id2 := send(t, s, "c", "e", "two")
+	id3 := send(t, s, "c", "e", "three")
+	for name, tc := range map[string]struct{ header, query int64 }{
+		"header newer": {id2, id1},
+		"query newer":  {id1, id2},
+	} {
+		st := c.WithHeader("Last-Event-ID", itoa(tc.header)).
+			Stream("/broadcast?channels=c&last_event_id=" + itoa(tc.query))
+		if ev := nextEvent(t, st); ev.ID != itoa(id3) {
+			t.Errorf("%s: first event = %+v, want id %d", name, ev, id3)
+		}
+	}
 }
 
 func TestReplayBadCursor400(t *testing.T) {
@@ -92,9 +108,14 @@ func TestReplayBadCursor400(t *testing.T) {
 		"query abc":           c,
 		"header -1":           c.WithHeader("Last-Event-ID", "-1"),
 		"bad query, good hdr": c.WithHeader("Last-Event-ID", "1"),
+		"bad hdr, good query": c.WithHeader("Last-Event-ID", "x"),
 	} {
 		path := "/broadcast?channels=c"
-		if name != "header -1" {
+		switch name {
+		case "header -1":
+		case "bad hdr, good query":
+			path += "&last_event_id=1"
+		default:
 			path += "&last_event_id=abc"
 		}
 		if got := cl.StreamStatus(path); got != http.StatusBadRequest {
@@ -218,6 +239,53 @@ func TestReplayPagesOver500(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("replayed %d ids, not the %d published in order", len(got), len(want))
 	}
+}
+
+// TestReplayBrowserReconnectKeepsStaticQuery is what a browser does: the
+// page renders a fixed ?last_event_id=0 and EventSource reconnects to the
+// same URL, adding Last-Event-ID: <last id seen>. The header, the newer
+// cursor, must win, or every reconnect would replay page 1 again.
+func TestReplayBrowserReconnectKeepsStaticQuery(t *testing.T) {
+	c, s := replayClient(t)
+	const total = 1203
+	want := make([]int64, 0, total)
+	for range total {
+		want = append(want, send(t, s, "c", "e", "x"))
+	}
+	syncHub(t, s)
+
+	const path = "/broadcast?channels=c&last_event_id=0"
+	var got []int64
+	st := c.Stream(path) // the first connect has no Last-Event-ID
+	for conns := 1; len(got) < total; conns++ {
+		if conns > 1 {
+			if conns > 5 {
+				t.Fatalf("%d ids after %d connections, want %d in 3", len(got), conns-1, total)
+			}
+			st = c.WithHeader("Last-Event-ID", itoa(got[len(got)-1])).Stream(path)
+		}
+		for n := 0; len(got) < total; n++ {
+			ev := nextEvent(t, st)
+			if ev.Retry == "0" {
+				if !st.Closed(time.Second) {
+					t.Fatalf("connection %d: open after retry", conns)
+				}
+				break
+			}
+			if n == 500 {
+				t.Fatalf("connection %d: more than 500 events", conns)
+			}
+			got = append(got, idOf(t, ev))
+		}
+		if len(got) == total && conns != 3 {
+			t.Errorf("connections = %d, want 3", conns)
+		}
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %d ids, not the %d published, each once, in order", len(got), len(want))
+	}
+	id := send(t, s, "c", "e", "live")
+	wantID(t, nextEvent(t, st), id)
 }
 
 func TestReplayTooOldCursorResets(t *testing.T) {

@@ -64,23 +64,25 @@ func WriteRetryNow(w io.Writer) error {
 // non-negative int64.
 var ErrBadCursor = errors.New("broadcast: last event id must be a non-negative integer")
 
-// ParseCursor reads the replay cursor from the Last-Event-ID header or the
-// last_event_id query parameter; the query wins when both are set. ok is
-// false when neither is set (no replay, live only).
+// ParseCursor reads the replay cursor from the Last-Event-ID header and the
+// last_event_id query parameter. ok is false when neither is set (no
+// replay, live only). When both are set the cursor is the larger: ids are
+// monotonic, so it is the newer one. A browser keeps the page's static
+// query on every reconnect and sends the id it last saw in the header.
+// Either one malformed is ErrBadCursor.
 func ParseCursor(header, query string) (last int64, ok bool, err error) {
-	raw := header
-	if query != "" {
-		raw = query
+	for _, raw := range []string{header, query} {
+		if raw == "" {
+			continue
+		}
+		// Base 10, at most 63 bits: exactly the non-negative int64s, no sign.
+		n, err := strconv.ParseUint(raw, 10, 63)
+		if err != nil {
+			return 0, false, ErrBadCursor
+		}
+		last, ok = max(last, int64(n)), true
 	}
-	if raw == "" {
-		return 0, false, nil
-	}
-	// Base 10, at most 63 bits: exactly the non-negative int64s, no sign.
-	n, err := strconv.ParseUint(raw, 10, 63)
-	if err != nil {
-		return 0, false, ErrBadCursor
-	}
-	return int64(n), true, nil
+	return last, ok, nil
 }
 
 // CursorState reports whether a client whose last seen id is last must get
