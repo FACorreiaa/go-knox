@@ -57,7 +57,11 @@ Recorded at the end of phase 2b (events, listeners, broadcasting). Plan:
 - Final review: `broadcast_prunes` keeps one row per channel ever pruned (grows with distinct channels such as `user.{id}`).
 - Final review: `commands/work_test.go` poll loop ignores early `Run` failure; `TestStreamDoesNotTouchSession` is a weak guard.
 
-## Open before merge
+## Before merge
 
-- Manual browser check of the dashboard: two tabs, send a test notification, restart `serve`, confirm resume without loss or duplicates.
+- Manual browser check — done 2026-12-09 (Chrome 158, built assets, `serve` only):
+  - two dashboard tabs; two notifications appear live in both;
+  - `serve` stopped, two rows inserted while down, `serve` restarted: both tabs replay exactly those two, no duplicates;
+  - a notification after restart arrives once in both tabs;
+  - logout in one tab ends both streams at the next heartbeat; reconnects get 403 with doubling backoff (0.5 s → 8 s seen).
 - `htmx-ext-sse` 2.2.4 is unvetted (Sonatype offline).
