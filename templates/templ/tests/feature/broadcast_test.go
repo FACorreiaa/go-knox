@@ -264,3 +264,70 @@ func TestStreamEndsWhenHubStops(t *testing.T) {
 		t.Fatal("stream still open 1s after the hub stopped")
 	}
 }
+
+// sessionStream logs a user in on a fast-heartbeat client, opens their
+// private stream and waits until two rechecks passed, so a later close is
+// caused by what the test does next.
+func sessionStream(t *testing.T) (*tests.Client, *services.Services, *tests.Stream) {
+	t.Helper()
+	c, s := streamClient(t, fastHeartbeat)
+	u := createUser(t)
+	tests.LoginAs(c, u, false)
+	st := c.Stream("/broadcast?channels=user." + strconv.FormatInt(u.ID, 10))
+	waitPing(t, st)
+	waitPing(t, st)
+	return c, s, st
+}
+
+func TestStreamClosesAfterLogout(t *testing.T) {
+	c, _, st := sessionStream(t)
+	// Another tab: same cookie jar, its own request.
+	other := c.WithHeader("X-Tab", "2")
+	if res := other.PostForm("/logout", nil); res.Code != http.StatusSeeOther {
+		t.Fatalf("logout: status %d, want 303", res.Code)
+	}
+	if !st.Closed(time.Second) {
+		t.Fatal("stream still open 1s after logout")
+	}
+}
+
+func TestStreamClosesWhenSessionRowDeleted(t *testing.T) {
+	c, s, st := sessionStream(t)
+	if _, err := s.DB.Exec(context.Background(), `DELETE FROM sessions WHERE token = $1`, c.Cookie("session")); err != nil {
+		t.Fatal(err)
+	}
+	if !st.Closed(time.Second) {
+		t.Fatal("stream still open 1s after the session row was deleted")
+	}
+}
+
+func TestStreamClosesWhenSessionExpires(t *testing.T) {
+	c, s, st := sessionStream(t)
+	if _, err := s.DB.Exec(context.Background(),
+		`UPDATE sessions SET expiry = now() - interval '1 second' WHERE token = $1`, c.Cookie("session")); err != nil {
+		t.Fatal(err)
+	}
+	if !st.Closed(time.Second) {
+		t.Fatal("stream still open 1s after the session expired")
+	}
+}
+
+// The stream reads the session, never writes it: its expiry is what the
+// login left, however many heartbeats pass.
+func TestStreamDoesNotTouchSession(t *testing.T) {
+	c, s, st := sessionStream(t)
+	token := c.Cookie("session")
+	var before time.Time
+	if err := s.DB.QueryRow(context.Background(), `SELECT expiry FROM sessions WHERE token = $1`, token).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	waitPing(t, st)
+	waitPing(t, st)
+	var after time.Time
+	if err := s.DB.QueryRow(context.Background(), `SELECT expiry FROM sessions WHERE token = $1`, token).Scan(&after); err != nil {
+		t.Fatal(err)
+	}
+	if !after.Equal(before) {
+		t.Fatalf("session expiry moved from %v to %v while streaming", before, after)
+	}
+}

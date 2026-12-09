@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/alexedwards/scs/v2"
 	"github.com/jackc/pgx/v5"
 	"github.com/labstack/echo/v5"
 
@@ -37,9 +38,10 @@ const replayPage = 500
 // server-sent events. Guests may subscribe to public channels. A client
 // with a cursor (Last-Event-ID or ?last_event_id=) first gets what it
 // missed, or a reset event if that is no longer stored. A session
-// stream ends when the user's session_version changes and a token stream
-// when its token is revoked or expires, checked at every heartbeat. After
-// connecting it never touches the session.
+// stream ends when its session is logged out or expires or the user's
+// session_version changes, and a token stream when its token is revoked or
+// expires, checked at every heartbeat. After connecting it never touches
+// the session.
 func Stream(s *services.Services) echo.HandlerFunc {
 	return func(c *echo.Context) error {
 		channels, ok := parseChannels(c.QueryParam("channels"))
@@ -124,15 +126,22 @@ func parseChannels(raw string) ([]string, bool) {
 }
 
 // stillAuthorised returns the check run at every heartbeat: a token stream
-// needs its token active, a session stream its user's session_version
-// unchanged since connect. A guest stream has nothing to lose.
+// needs its token active, a session stream its session still in the store
+// and unexpired (logout deletes it) and its user's session_version
+// unchanged since connect. The session check reads the store directly, so
+// it never renews, touches or commits the session. A guest stream has
+// nothing to lose.
 func stillAuthorised(s *services.Services, ctx context.Context, u *models.User) func(context.Context) (bool, error) {
 	if t, ok := auth.CurrentToken(ctx); ok {
 		return func(ctx context.Context) (bool, error) { return models.TokenActive(ctx, s.DB, t.ID) }
 	}
 	if u != nil {
 		id, version := u.ID, u.SessionVersion
+		token := s.Sessions.Token(ctx)
 		return func(ctx context.Context) (bool, error) {
+			if ok, err := sessionExists(ctx, s.Sessions.Store, token); !ok || err != nil {
+				return false, err
+			}
 			v, err := models.SessionVersionOf(ctx, s.DB, id)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return false, nil
@@ -141,6 +150,22 @@ func stillAuthorised(s *services.Services, ctx context.Context, u *models.User) 
 		}
 	}
 	return func(context.Context) (bool, error) { return true, nil }
+}
+
+// sessionExists reports whether token names a stored, unexpired session.
+// Stores report a missing and an expired session alike as not found.
+func sessionExists(ctx context.Context, store scs.Store, token string) (bool, error) {
+	if token == "" {
+		return false, nil
+	}
+	var found bool
+	var err error
+	if cs, ok := store.(scs.CtxStore); ok {
+		_, found, err = cs.FindCtx(ctx, token)
+	} else {
+		_, found, err = store.Find(token)
+	}
+	return found, err
 }
 
 // replay writes what the client missed after last: a reset event if that is
