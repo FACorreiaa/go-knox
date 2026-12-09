@@ -44,7 +44,8 @@ func Web(e *echo.Echo, s *services.Services) {
 	e.POST("/logout", authhandlers.Logout(s), authed)
 	verified := auth.RequireVerified()
 	e.GET("/dashboard", dashboard.Show(s), authed, verified)
-	e.POST("/dashboard/notify", dashboard.Notify(s), authed, verified)
+	e.POST("/dashboard/notify", dashboard.Notify(s), authed, verified,
+		web.Throttle(10, time.Minute, authhandlers.KeyUserID))
 
 	e.GET("/verify-email", authhandlers.ShowVerifyNotice(s), authed)
 	e.POST("/email/verification-notification", authhandlers.ResendVerification(s), authed,

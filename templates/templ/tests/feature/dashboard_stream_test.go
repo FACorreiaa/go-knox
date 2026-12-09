@@ -42,6 +42,20 @@ func TestNotifyBroadcastsToOwnChannel(t *testing.T) {
 	}
 }
 
+// Each user gets 10 test notifications a minute; another user has their own.
+func TestNotifyThrottledPerUser(t *testing.T) {
+	c := tests.New(t)
+	tests.LoginAs(c, createUser(t, verified), false)
+	for i := range 10 {
+		if res := c.PostForm("/dashboard/notify", nil); res.Code != http.StatusNoContent {
+			t.Fatalf("notify %d: status %d, want 204", i+1, res.Code)
+		}
+	}
+	c.PostForm("/dashboard/notify", nil).AssertStatus(http.StatusTooManyRequests)
+	tests.LoginAs(c, createUser(t, verified), false)
+	c.PostForm("/dashboard/notify", nil).AssertStatus(http.StatusNoContent)
+}
+
 func TestNotifyRequiresAuth(t *testing.T) {
 	c := tests.New(t)
 	res := c.PostForm("/dashboard/notify", nil)
