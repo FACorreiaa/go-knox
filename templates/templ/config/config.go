@@ -101,8 +101,9 @@ func Load() (Config, error) {
 	if c.BroadcastHeartbeat <= 0 {
 		return Config{}, fmt.Errorf("BROADCAST_HEARTBEAT must be positive, got %s", c.BroadcastHeartbeat)
 	}
-	if c.WorkflowVersion == "" {
-		return Config{}, errors.New("WORKFLOW_VERSION must not be empty")
+	// env substitutes the default for an empty value, so look at the raw variable.
+	if v, ok := os.LookupEnv("WORKFLOW_VERSION"); ok && strings.TrimSpace(v) == "" {
+		return Config{}, errors.New("WORKFLOW_VERSION must not be empty; unset it for the default")
 	}
 	if c.OnboardingReminderAfter <= 0 {
 		return Config{}, fmt.Errorf("ONBOARDING_REMINDER_AFTER must be positive, got %s", c.OnboardingReminderAfter)
