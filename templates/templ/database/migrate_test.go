@@ -121,3 +121,33 @@ func TestMigrateHoldsAdvisoryLock(t *testing.T) {
 		t.Fatal("Migrate did not finish after the lock was released")
 	}
 }
+
+func TestMigrateCreatesDBOSSchema(t *testing.T) {
+	pool := tests.DB(t)
+	var n int
+	if err := pool.QueryRow(context.Background(),
+		`SELECT count(*) FROM pg_tables WHERE schemaname = 'dbos' AND tablename = 'workflow_status'`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("dbos.workflow_status tables = %d, want 1", n)
+	}
+}
+
+func TestFreshDropsDBOSState(t *testing.T) {
+	pool := tests.DB(t)
+	ctx := context.Background()
+	if _, err := pool.Exec(ctx, `INSERT INTO dbos.workflow_status (workflow_uuid, status, name) VALUES ('fresh-probe', 'SUCCESS', 'probe')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Fresh(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM dbos.workflow_status`).Scan(&n); err != nil {
+		t.Fatalf("dbos.workflow_status missing after Fresh: %v", err)
+	}
+	if n != 0 {
+		t.Fatalf("%d dbos rows survived Fresh, want 0", n)
+	}
+}

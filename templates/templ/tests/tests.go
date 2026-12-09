@@ -29,7 +29,8 @@ var (
 
 // DB returns the process-wide test pool, creating and migrating the test
 // database on first use. When the test finishes every table in schema public
-// is truncated except goose_db_version and river_migration.
+// is truncated except goose_db_version and river_migration, and so is every
+// table in schema dbos except dbos_migrations.
 // Tests using it must not call t.Parallel().
 func DB(t *testing.T) *pgxpool.Pool {
 	t.Helper()
@@ -45,25 +46,31 @@ func DB(t *testing.T) *pgxpool.Pool {
 	return pool
 }
 
-// truncateAll empties every table in schema public, including ones added
-// after this helper was written, except the migration bookkeeping tables.
+// truncateAll empties every table in schema public and schema dbos, including
+// ones added after this helper was written, except the migration bookkeeping
+// tables.
 func truncateAll(ctx context.Context, p *pgxpool.Pool) error {
-	rows, err := p.Query(ctx, `SELECT tablename FROM pg_tables
-		WHERE schemaname = 'public' AND tablename NOT IN ('goose_db_version', 'river_migration')
-		ORDER BY tablename`)
+	rows, err := p.Query(ctx, `SELECT schemaname, tablename FROM pg_tables
+		WHERE (schemaname = 'public' AND tablename NOT IN ('goose_db_version', 'river_migration'))
+		   OR (schemaname = 'dbos' AND tablename <> 'dbos_migrations')
+		ORDER BY schemaname, tablename`)
 	if err != nil {
 		return err
 	}
-	names, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	type table struct{ schema, name string }
+	tables, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (table, error) {
+		var t table
+		return t, r.Scan(&t.schema, &t.name)
+	})
 	if err != nil {
 		return err
 	}
-	if len(names) == 0 {
+	if len(tables) == 0 {
 		return nil
 	}
-	quoted := make([]string, len(names))
-	for i, n := range names {
-		quoted[i] = pgx.Identifier{"public", n}.Sanitize()
+	quoted := make([]string, len(tables))
+	for i, t := range tables {
+		quoted[i] = pgx.Identifier{t.schema, t.name}.Sanitize()
 	}
 	_, err = p.Exec(ctx, `TRUNCATE `+strings.Join(quoted, ", ")+` RESTART IDENTITY CASCADE`)
 	return err

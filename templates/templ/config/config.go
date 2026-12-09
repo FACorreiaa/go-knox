@@ -57,6 +57,13 @@ type Config struct {
 	// BroadcastHeartbeat is how often an idle event stream sends a comment.
 	// Load rejects a non-positive value.
 	BroadcastHeartbeat time.Duration `env:"BROADCAST_HEARTBEAT" envDefault:"20s"`
+
+	// WorkflowVersion is the DBOS application version. Bump it when you change
+	// the steps of a workflow that has runs in flight. Load rejects an empty value.
+	WorkflowVersion string `env:"WORKFLOW_VERSION" envDefault:"1"`
+	// OnboardingReminderAfter is how long onboarding waits before the
+	// verification reminder. Load rejects a non-positive value.
+	OnboardingReminderAfter time.Duration `env:"ONBOARDING_REMINDER_AFTER" envDefault:"72h"`
 }
 
 const keyPrefix = "base64:"
@@ -93,6 +100,12 @@ func Load() (Config, error) {
 	}
 	if c.BroadcastHeartbeat <= 0 {
 		return Config{}, fmt.Errorf("BROADCAST_HEARTBEAT must be positive, got %s", c.BroadcastHeartbeat)
+	}
+	if c.WorkflowVersion == "" {
+		return Config{}, errors.New("WORKFLOW_VERSION must not be empty")
+	}
+	if c.OnboardingReminderAfter <= 0 {
+		return Config{}, fmt.Errorf("ONBOARDING_REMINDER_AFTER must be positive, got %s", c.OnboardingReminderAfter)
 	}
 	switch {
 	case c.AppKey != "":

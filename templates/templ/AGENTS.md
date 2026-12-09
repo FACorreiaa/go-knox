@@ -67,7 +67,7 @@ Run with `go run . <command>` or `/app <command>` in the image. No argument mean
 
 ## Testing
 
-- DB tests use `tests.DB(t)` (pool on `TEST_DATABASE_URL`, default `postgres://postgres:postgres@localhost:54329/app_test?sslmode=disable`; after each test every table except `goose_db_version` and `river_migration` is truncated) and HTTP tests use `tests.New(t)` (see `tests/feature`).
+- DB tests use `tests.DB(t)` (pool on `TEST_DATABASE_URL`, default `postgres://postgres:postgres@localhost:54329/app_test?sslmode=disable`; after each test every table except `goose_db_version` and `river_migration` is truncated, and so is every table in schema `dbos` except `dbos_migrations`) and HTTP tests use `tests.New(t)` (see `tests/feature`).
 - Run `go test -p 1 ./...` so packages do not share the test database concurrently.
 - Never call `t.Parallel()` in a test that touches the database.
 - Never hard-code IDs; create rows with `database/factories` and use the returned values.

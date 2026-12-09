@@ -121,3 +121,34 @@ func TestLoadBroadcastDefaults(t *testing.T) {
 		t.Fatalf("retention %v, heartbeat %v; want 1h, 20s", c.BroadcastRetention, c.BroadcastHeartbeat)
 	}
 }
+
+func TestLoadRejectsEmptyWorkflowVersion(t *testing.T) {
+	t.Setenv("APP_ENV", "local")
+	t.Setenv("WORKFLOW_VERSION", "")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "WORKFLOW_VERSION") {
+		t.Fatalf("want an error naming WORKFLOW_VERSION, got %v", err)
+	}
+}
+
+func TestLoadRejectsNonPositiveOnboardingReminderAfter(t *testing.T) {
+	for _, v := range []string{"0s", "-1m"} {
+		t.Run(v, func(t *testing.T) {
+			t.Setenv("APP_ENV", "local")
+			t.Setenv("ONBOARDING_REMINDER_AFTER", v)
+			if _, err := Load(); err == nil || !strings.Contains(err.Error(), "ONBOARDING_REMINDER_AFTER") {
+				t.Fatalf("ONBOARDING_REMINDER_AFTER=%s: want an error naming it, got %v", v, err)
+			}
+		})
+	}
+}
+
+func TestLoadWorkflowDefaults(t *testing.T) {
+	t.Setenv("APP_ENV", "local")
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.WorkflowVersion != "1" || c.OnboardingReminderAfter != 72*time.Hour {
+		t.Fatalf("version %q, reminder %v; want \"1\", 72h", c.WorkflowVersion, c.OnboardingReminderAfter)
+	}
+}
