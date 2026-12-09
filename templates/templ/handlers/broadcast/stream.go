@@ -21,9 +21,6 @@ import (
 // maxChannels is how many distinct channels one stream may subscribe to.
 const maxChannels = 20
 
-// defaultHeartbeat stands in for a non-positive BROADCAST_HEARTBEAT.
-const defaultHeartbeat = 20 * time.Second
-
 // reconnectDelay is the retry every stream starts with. EventSource keeps a
 // retry for the rest of its life, so the retry: 0 that ends a full replay
 // page would otherwise make every later reconnect immediate: a tight loop
@@ -95,11 +92,8 @@ func Stream(s *services.Services) echo.HandlerFunc {
 			}
 		}
 
-		heartbeat := s.Config.BroadcastHeartbeat
-		if heartbeat <= 0 {
-			heartbeat = defaultHeartbeat
-		}
-		live(ctx, s, w, rc, sub, heartbeat, still, lastSent)
+		// Positive: config.Load rejects anything else.
+		live(ctx, s, w, rc, sub, s.Config.BroadcastHeartbeat, still, lastSent)
 		// Headers are sent: whatever ended the stream, there is no error
 		// response left to write. The client reconnects.
 		return nil

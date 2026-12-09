@@ -52,9 +52,10 @@ type Config struct {
 	MailFromName string `env:"MAIL_FROM_NAME"`
 
 	// BroadcastRetention is how long broadcast rows are kept before
-	// broadcasts:prune deletes them.
+	// broadcasts:prune deletes them. Load rejects a non-positive value.
 	BroadcastRetention time.Duration `env:"BROADCAST_RETENTION" envDefault:"1h"`
 	// BroadcastHeartbeat is how often an idle event stream sends a comment.
+	// Load rejects a non-positive value.
 	BroadcastHeartbeat time.Duration `env:"BROADCAST_HEARTBEAT" envDefault:"20s"`
 }
 
@@ -86,6 +87,12 @@ func Load() (Config, error) {
 	var c Config
 	if err := env.Parse(&c); err != nil {
 		return Config{}, fmt.Errorf("parse config: %w", err)
+	}
+	if c.BroadcastRetention <= 0 {
+		return Config{}, fmt.Errorf("BROADCAST_RETENTION must be positive, got %s", c.BroadcastRetention)
+	}
+	if c.BroadcastHeartbeat <= 0 {
+		return Config{}, fmt.Errorf("BROADCAST_HEARTBEAT must be positive, got %s", c.BroadcastHeartbeat)
 	}
 	switch {
 	case c.AppKey != "":

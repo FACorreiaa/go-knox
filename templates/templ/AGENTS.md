@@ -43,7 +43,7 @@ Run with `go run . <command>` or `/app <command>` in the image. No argument mean
 - `/api` uses bearer tokens (`token:create`, `POST /api/tokens`), not sessions or CSRF. Browser routes use the session and CSRF.
 - Queued listener names become permanent River job kinds (`listener:<name>`). Renaming one strands the jobs already queued under the old name, so add a new listener and retire the old one after it drains.
 - The broadcast hub holds a direct Postgres connection with `LISTEN`; it does not work through PgBouncer transaction pooling. One hub runs per `serve` process.
-- `BROADCAST_RETENTION` (default `1h`) is how long broadcasts stay replayable; `broadcasts:prune` deletes older ones every 10 minutes. `BROADCAST_HEARTBEAT` (default `20s`) is the SSE keep-alive and also how often an open stream rechecks that the login or token is still valid. The Caddy overlay skips `encode` for the stream paths.
+- `BROADCAST_RETENTION` (default `1h`) is how long broadcasts stay replayable; `broadcasts:prune` deletes older ones every 10 minutes. `BROADCAST_HEARTBEAT` (default `20s`) is the SSE keep-alive and also how often an open stream rechecks that the login or token is still valid. Both must be positive; `config.Load` rejects anything else. The Caddy overlay skips `encode` for the stream paths.
 - New pages' `<main>` use `w-full flex-1`: the layout body is a flex column.
 
 ## How to add things

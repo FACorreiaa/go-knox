@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestLogLevel(t *testing.T) {
@@ -93,5 +94,30 @@ func TestLoadLocalFallsBackToDevKey(t *testing.T) {
 	c, _ := Load()
 	if bytes.Equal(a.Key, c.Key) {
 		t.Fatal("dev key should depend on APP_NAME")
+	}
+}
+
+func TestLoadRejectsNonPositiveBroadcastDurations(t *testing.T) {
+	for _, name := range []string{"BROADCAST_RETENTION", "BROADCAST_HEARTBEAT"} {
+		for _, v := range []string{"0s", "-1m"} {
+			t.Run(name+"="+v, func(t *testing.T) {
+				t.Setenv("APP_ENV", "local")
+				t.Setenv(name, v)
+				if _, err := Load(); err == nil || !strings.Contains(err.Error(), name) {
+					t.Fatalf("%s=%s: want an error naming %s, got %v", name, v, name, err)
+				}
+			})
+		}
+	}
+}
+
+func TestLoadBroadcastDefaults(t *testing.T) {
+	t.Setenv("APP_ENV", "local")
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.BroadcastRetention != time.Hour || c.BroadcastHeartbeat != 20*time.Second {
+		t.Fatalf("retention %v, heartbeat %v; want 1h, 20s", c.BroadcastRetention, c.BroadcastHeartbeat)
 	}
 }
