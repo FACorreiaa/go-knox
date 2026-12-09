@@ -38,6 +38,7 @@ type Services struct {
 	Log       *slog.Logger
 	Events    *events.Dispatcher
 	Broadcast *broadcast.Broadcaster
+	Channels  *broadcast.Channels
 	Hub       *broadcast.Hub // nil until StartHub
 
 	closers []func()
@@ -69,7 +70,7 @@ func New(cfg config.Config, db *pgxpool.Pool, queue *river.Client[pgx.Tx], log *
 		log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
 	b := broadcast.New(db, queue)
-	s := &Services{Config: cfg, DB: db, Queue: queue, Log: log, Broadcast: b, Events: events.New(queue, b, log)}
+	s := &Services{Config: cfg, DB: db, Queue: queue, Log: log, Broadcast: b, Channels: broadcast.NewChannels(), Events: events.New(queue, b, log)}
 
 	s.Sessions = scs.New()
 	// scs.New starts a cleanup goroutine for its default in-memory store;

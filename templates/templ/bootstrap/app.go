@@ -22,10 +22,11 @@ import (
 	"app/services"
 )
 
-// Boot registers the app's event listeners. NewServer and queue:work both
+// Boot registers the app's event listeners and broadcast channels. NewServer and queue:work both
 // call it, once per Services.
 func Boot(s *services.Services) {
 	events.Register(s.Events, s)
+	routes.Channels(s.Channels)
 }
 
 // NewServer builds the Echo instance: boot, middleware, then routes.
