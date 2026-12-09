@@ -2,6 +2,7 @@ package commands
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -22,7 +23,8 @@ type Work struct {
 	Log    *slog.Logger
 
 	// Boot registers the event listeners on the services before the workers
-	// are built (bootstrap.Boot).
+	// are built (bootstrap.Boot). Required: without it no queued listener
+	// has a worker.
 	Boot func(*services.Services)
 
 	// Workers and PeriodicJobs default to Workers(...) and Schedule(). Tests set them.
@@ -34,6 +36,9 @@ func (*Work) Name() string        { return "queue:work" }
 func (*Work) Description() string { return "Run the queue workers and the job schedule" }
 
 func (c *Work) Run(ctx context.Context, _ []string) error {
+	if c.Boot == nil {
+		return errors.New("queue:work: Boot is nil; set it to bootstrap.Boot so queued listeners get workers")
+	}
 	pool, err := database.Connect(ctx, c.Config.DatabaseURL)
 	if err != nil {
 		return err
@@ -42,9 +47,7 @@ func (c *Work) Run(ctx context.Context, _ []string) error {
 
 	s := services.New(c.Config, pool, nil, c.Log)
 	defer s.Close()
-	if c.Boot != nil {
-		c.Boot(s)
-	}
+	c.Boot(s)
 
 	workers, periodic := c.Workers, c.PeriodicJobs
 	if workers == nil {
