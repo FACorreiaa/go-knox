@@ -43,7 +43,11 @@ func send(t *testing.T, s *services.Services, channel, event, data string) int64
 	return id
 }
 
-// nextEvent returns the next frame that is not a comment.
+// preamble is the frame every stream starts with: the reconnect delay.
+var preamble = tests.Event{Retry: "3000"}
+
+// nextEvent returns the next frame that is neither a comment nor the
+// preamble.
 func nextEvent(t *testing.T, st *tests.Stream) tests.Event {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)
@@ -52,9 +56,17 @@ func nextEvent(t *testing.T, st *tests.Stream) tests.Event {
 		if !ok {
 			t.Fatal("no event within 2s")
 		}
-		if ev.Comment == "" {
+		if ev.Comment == "" && ev != preamble {
 			return ev
 		}
+	}
+}
+
+// firstFrame fails unless the next frame is want.
+func firstFrame(t *testing.T, st *tests.Stream, want tests.Event) {
+	t.Helper()
+	if ev, ok := st.Next(2 * time.Second); !ok || ev != want {
+		t.Fatalf("frame = %+v, %v; want %+v", ev, ok, want)
 	}
 }
 
@@ -110,9 +122,10 @@ func TestStreamMultilineData(t *testing.T) {
 func TestStreamHeartbeat(t *testing.T) {
 	c, _ := streamClient(t, fastHeartbeat)
 	st := c.Stream("/broadcast?channels=announcements")
+	firstFrame(t, st, preamble)
 	ev, ok := st.Next(500 * time.Millisecond)
 	if !ok || ev != (tests.Event{Comment: "ping"}) {
-		t.Fatalf("first frame = %+v, %v; want a ping", ev, ok)
+		t.Fatalf("frame after the preamble = %+v, %v; want a ping", ev, ok)
 	}
 }
 

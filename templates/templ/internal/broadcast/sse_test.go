@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -48,12 +49,14 @@ func TestWriteResetAndRetry(t *testing.T) {
 	if b.String() != "event: reset\ndata: reset\n\n" {
 		t.Fatalf("WriteReset = %q", b.String())
 	}
-	b.Reset()
-	if err := broadcast.WriteRetryNow(&b); err != nil {
-		t.Fatal(err)
-	}
-	if b.String() != "retry: 0\n\n" {
-		t.Fatalf("WriteRetryNow = %q", b.String())
+	for d, want := range map[time.Duration]string{0: "retry: 0\n\n", 3 * time.Second: "retry: 3000\n\n"} {
+		b.Reset()
+		if err := broadcast.WriteRetry(&b, d); err != nil {
+			t.Fatal(err)
+		}
+		if b.String() != want {
+			t.Errorf("WriteRetry(%v) = %q, want %q", d, b.String(), want)
+		}
 	}
 }
 

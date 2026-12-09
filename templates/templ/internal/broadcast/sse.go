@@ -8,6 +8,7 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -53,10 +54,11 @@ func WriteReset(w io.Writer) error {
 	return err
 }
 
-// WriteRetryNow tells the client to reconnect at once when the stream ends;
-// it then sends its Last-Event-ID and gets the next replay page.
-func WriteRetryNow(w io.Writer) error {
-	_, err := io.WriteString(w, "retry: 0\n\n")
+// WriteRetry sets how long the client waits before reconnecting, in whole
+// milliseconds. EventSource keeps the value for every later reconnect, not
+// only the next one.
+func WriteRetry(w io.Writer, d time.Duration) error {
+	_, err := io.WriteString(w, "retry: "+strconv.FormatInt(d.Milliseconds(), 10)+"\n\n")
 	return err
 }
 

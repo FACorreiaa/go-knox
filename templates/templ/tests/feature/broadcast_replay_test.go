@@ -186,6 +186,38 @@ func TestHandoffNoDuplicate(t *testing.T) {
 	}
 }
 
+// TestStreamRetryFrames: every stream first sets a 3s reconnect delay,
+// which EventSource keeps for later reconnects; only a full replay page
+// ends with retry: 0, for an immediate reconnect to the next page.
+func TestStreamRetryFrames(t *testing.T) {
+	c, s := replayClient(t)
+	firstFrame(t, c.Stream("/broadcast?channels=c"), preamble)
+
+	var last int64
+	for range 501 {
+		last = send(t, s, "c", "e", "x")
+	}
+	st := c.Stream("/broadcast?channels=c&last_event_id=0")
+	firstFrame(t, st, preamble)
+	var ev tests.Event
+	for n := 0; n <= 500; n++ {
+		var ok bool
+		if ev, ok = st.Next(2 * time.Second); !ok {
+			t.Fatalf("stream ended after %d frames", n)
+		}
+	}
+	if ev != (tests.Event{Retry: "0"}) {
+		t.Fatalf("frame after 500 events = %+v, want retry: 0", ev)
+	}
+	if !st.Closed(time.Second) {
+		t.Fatal("stream open after retry: 0")
+	}
+	// The next page, short, starts with the preamble too and goes live.
+	st = c.WithHeader("Last-Event-ID", itoa(last-1)).Stream("/broadcast?channels=c")
+	firstFrame(t, st, preamble)
+	wantID(t, nextEvent(t, st), last)
+}
+
 func TestReplayPagesOver500(t *testing.T) {
 	c, s := replayClient(t)
 	const total = 1203
@@ -299,9 +331,8 @@ func TestReplayTooOldCursorResets(t *testing.T) {
 	}
 	syncHub(t, s)
 	st := c.Stream("/broadcast?channels=c&last_event_id=" + itoa(ids[0]))
-	if ev := nextEvent(t, st); ev != (tests.Event{Event: "reset", Data: "reset"}) {
-		t.Fatalf("first event = %+v, want reset", ev)
-	}
+	firstFrame(t, st, preamble)
+	firstFrame(t, st, tests.Event{Event: "reset", Data: "reset"})
 	id := send(t, s, "c", "e", "live")
 	wantID(t, nextEvent(t, st), id)
 }
@@ -338,9 +369,8 @@ func TestReplayCursorAheadResets(t *testing.T) {
 	syncHub(t, s)
 	// A cursor from another database (e.g. before migrate:fresh).
 	st := c.Stream("/broadcast?channels=c&last_event_id=" + itoa(last+1000))
-	if ev := nextEvent(t, st); ev != (tests.Event{Event: "reset", Data: "reset"}) {
-		t.Fatalf("first event = %+v, want reset", ev)
-	}
+	firstFrame(t, st, preamble)
+	firstFrame(t, st, tests.Event{Event: "reset", Data: "reset"})
 	id := send(t, s, "c", "e", "live")
 	wantID(t, nextEvent(t, st), id)
 }

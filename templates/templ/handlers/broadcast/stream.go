@@ -23,6 +23,12 @@ const maxChannels = 20
 // defaultHeartbeat stands in for a non-positive BROADCAST_HEARTBEAT.
 const defaultHeartbeat = 20 * time.Second
 
+// reconnectDelay is the retry every stream starts with. EventSource keeps a
+// retry for the rest of its life, so the retry: 0 that ends a full replay
+// page would otherwise make every later reconnect immediate: a tight loop
+// while the database is down.
+const reconnectDelay = 3 * time.Second
+
 // replayPage is how many missed messages one connection replays; a client
 // further behind reconnects at once for the next page.
 const replayPage = 500
@@ -68,7 +74,7 @@ func Stream(s *services.Services) echo.HandlerFunc {
 		h.Set("X-Accel-Buffering", "no")
 		w.WriteHeader(http.StatusOK) // the session, if any, is committed here, once
 		rc := http.NewResponseController(w)
-		if err := rc.Flush(); err != nil {
+		if bcast.WriteRetry(w, reconnectDelay) != nil || rc.Flush() != nil {
 			return nil
 		}
 
@@ -167,7 +173,9 @@ func replay(ctx context.Context, s *services.Services, w http.ResponseWriter,
 		lastSent = m.ID
 	}
 	if more {
-		return lastSent, true, bcast.WriteRetryNow(w)
+		// Immediately, for this reconnect only: the next stream's first
+		// frame sets reconnectDelay again.
+		return lastSent, true, bcast.WriteRetry(w, 0)
 	}
 	return lastSent, false, nil
 }
