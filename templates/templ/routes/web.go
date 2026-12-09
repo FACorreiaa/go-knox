@@ -8,6 +8,7 @@ import (
 	"github.com/labstack/echo/v5"
 
 	authhandlers "app/handlers/auth"
+	"app/handlers/broadcast"
 	"app/handlers/dashboard"
 	"app/handlers/welcome"
 	"app/internal/auth"
@@ -48,6 +49,9 @@ func Web(e *echo.Echo, s *services.Services) {
 	e.POST("/email/verification-notification", authhandlers.ResendVerification(s), authed,
 		web.Throttle(6, time.Minute, authhandlers.KeyUserID))
 	e.GET("/verify-email/:id/:hash", authhandlers.Verify(s), authed)
+
+	// Server-sent events; guests may subscribe to public channels.
+	e.GET("/broadcast", broadcast.Stream(s))
 
 	e.GET("/up", func(c *echo.Context) error { return c.String(http.StatusOK, "ok") })
 

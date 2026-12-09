@@ -8,6 +8,7 @@ import (
 	"github.com/labstack/echo/v5"
 
 	"app/handlers/api"
+	"app/handlers/broadcast"
 	"app/internal/auth"
 	"app/internal/web"
 	"app/services"
@@ -26,4 +27,5 @@ func API(g *echo.Group, s *services.Services) {
 	token := auth.RequireToken(s.DB)
 	g.DELETE("/tokens/current", api.RevokeCurrentToken(s), token)
 	g.GET("/user", api.User(), token)
+	g.GET("/broadcast", broadcast.Stream(s), token)
 }

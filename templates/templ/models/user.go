@@ -63,6 +63,14 @@ func FindUserByEmail(ctx context.Context, db DB, email string) (*User, error) {
 	return findUser(ctx, db, `WHERE lower(email) = lower($1)`, email)
 }
 
+// SessionVersionOf returns the user's current session_version, or
+// pgx.ErrNoRows if the user is gone.
+func SessionVersionOf(ctx context.Context, db DB, userID int64) (int, error) {
+	var v int
+	err := db.QueryRow(ctx, `SELECT session_version FROM users WHERE id = $1`, userID).Scan(&v)
+	return v, err
+}
+
 // MarkEmailVerified sets email_verified_at, keeping an earlier value.
 func MarkEmailVerified(ctx context.Context, db DB, id int64) error {
 	return execOne(ctx, db,

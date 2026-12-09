@@ -1,0 +1,144 @@
+// Package broadcast serves broadcast channels as server-sent event streams.
+package broadcast
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/labstack/echo/v5"
+
+	"app/internal/auth"
+	bcast "app/internal/broadcast"
+	"app/models"
+	"app/services"
+)
+
+// maxChannels is how many distinct channels one stream may subscribe to.
+const maxChannels = 20
+
+// defaultHeartbeat stands in for a non-positive BROADCAST_HEARTBEAT.
+const defaultHeartbeat = 20 * time.Second
+
+// Stream subscribes to ?channels=a,b,... and streams their messages as
+// server-sent events. Guests may subscribe to public channels. A session
+// stream ends when the user's session_version changes and a token stream
+// when its token is revoked or expires, checked at every heartbeat. After
+// connecting it never touches the session.
+func Stream(s *services.Services) echo.HandlerFunc {
+	return func(c *echo.Context) error {
+		channels, ok := parseChannels(c.QueryParam("channels"))
+		if !ok {
+			return echo.NewHTTPError(http.StatusBadRequest, "The channels parameter must list 1 to 20 channels.")
+		}
+		ctx := c.Request().Context()
+		u, _ := models.CurrentUser(ctx)
+		for _, ch := range channels {
+			if !s.Channels.Authorize(ctx, u, ch) {
+				return echo.NewHTTPError(http.StatusForbidden, "This action is unauthorized.")
+			}
+		}
+		if s.Hub == nil {
+			return echo.NewHTTPError(http.StatusServiceUnavailable, "Broadcasting is not running.")
+		}
+		still := stillAuthorised(s, ctx, u)
+
+		sub := s.Hub.Subscribe(channels)
+		defer sub.Close()
+
+		w := c.Response()
+		h := w.Header()
+		h.Set("Content-Type", "text/event-stream")
+		h.Set("Cache-Control", "no-cache")
+		h.Set("X-Accel-Buffering", "no")
+		w.WriteHeader(http.StatusOK) // the session, if any, is committed here, once
+		rc := http.NewResponseController(w)
+		if err := rc.Flush(); err != nil {
+			return nil
+		}
+
+		heartbeat := s.Config.BroadcastHeartbeat
+		if heartbeat <= 0 {
+			heartbeat = defaultHeartbeat
+		}
+		live(ctx, s, w, rc, sub, heartbeat, still)
+		// Headers are sent: whatever ended the stream, there is no error
+		// response left to write. The client reconnects.
+		return nil
+	}
+}
+
+// parseChannels splits a comma-separated list, trimming names and dropping
+// empty ones and duplicates. ok is false unless 1 to maxChannels remain.
+func parseChannels(raw string) ([]string, bool) {
+	seen := map[string]bool{}
+	var out []string
+	for name := range strings.SplitSeq(raw, ",") {
+		name = strings.TrimSpace(name)
+		if name == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		out = append(out, name)
+		if len(out) > maxChannels {
+			return nil, false
+		}
+	}
+	return out, len(out) > 0
+}
+
+// stillAuthorised returns the check run at every heartbeat: a token stream
+// needs its token active, a session stream its user's session_version
+// unchanged since connect. A guest stream has nothing to lose.
+func stillAuthorised(s *services.Services, ctx context.Context, u *models.User) func(context.Context) (bool, error) {
+	if t, ok := auth.CurrentToken(ctx); ok {
+		return func(ctx context.Context) (bool, error) { return models.TokenActive(ctx, s.DB, t.ID) }
+	}
+	if u != nil {
+		id, version := u.ID, u.SessionVersion
+		return func(ctx context.Context) (bool, error) {
+			v, err := models.SessionVersionOf(ctx, s.DB, id)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return false, nil
+			}
+			return err == nil && v == version, err
+		}
+	}
+	return func(context.Context) (bool, error) { return true, nil }
+}
+
+// live writes each message of sub as it arrives and a ping at every
+// heartbeat, until the subscription ends (hub stopped, slow reader), the
+// client goes away, a write fails or still reports false.
+func live(ctx context.Context, s *services.Services, w http.ResponseWriter, rc *http.ResponseController,
+	sub *bcast.Subscription, heartbeat time.Duration, still func(context.Context) (bool, error)) {
+	ticker := time.NewTicker(heartbeat)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case m, ok := <-sub.C():
+			if !ok {
+				return
+			}
+			if bcast.WriteEvent(w, m) != nil || rc.Flush() != nil {
+				return
+			}
+		case <-ticker.C:
+			if bcast.WriteComment(w, "ping") != nil || rc.Flush() != nil {
+				return
+			}
+			ok, err := still(ctx)
+			if err != nil && ctx.Err() == nil {
+				s.Log.Warn("broadcast stream: recheck failed; closing", "err", err)
+			}
+			if !ok {
+				return
+			}
+		}
+	}
+}

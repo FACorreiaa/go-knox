@@ -46,6 +46,14 @@ func FindToken(ctx context.Context, db DB, id int64) (*PersonalAccessToken, erro
 	return t, nil
 }
 
+// TokenActive reports whether the token still exists and has not expired.
+func TokenActive(ctx context.Context, db DB, id int64) (bool, error) {
+	var ok bool
+	err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM personal_access_tokens
+		WHERE id = $1 AND (expires_at IS NULL OR expires_at > now()))`, id).Scan(&ok)
+	return ok, err
+}
+
 // TouchToken sets last_used_at unless it was set within the last minute.
 func TouchToken(ctx context.Context, db DB, id int64) error {
 	_, err := db.Exec(ctx,

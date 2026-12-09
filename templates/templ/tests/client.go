@@ -65,7 +65,8 @@ type Client struct {
 	mail    *FakeMailer
 	log     *slog.Logger
 	svc     *services.Services
-	loginAs *sync.Once // shared by clones, which share e
+	loginAs *sync.Once    // shared by clones, which share e
+	srv     *sharedServer // shared by clones; see Server
 }
 
 // New builds the app against the test database. Requests carry
@@ -103,6 +104,7 @@ func New(t *testing.T, opts ...Option) *Client {
 		log:     log,
 		svc:     s,
 		loginAs: &sync.Once{},
+		srv:     &sharedServer{},
 	}
 }
 
