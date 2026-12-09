@@ -168,15 +168,27 @@ func LastID(ctx context.Context, db *pgxpool.Pool) (int64, error) {
 	return id, nil
 }
 
-// Prune deletes every row up to the newest one older than olderThan. It
-// deletes a contiguous id prefix, so "every id below min(id) was pruned"
-// holds even if created_at is out of id order.
+// Prune deletes every row up to the newest one older than olderThan and
+// returns how many it deleted. It deletes a contiguous id prefix even if
+// created_at is out of id order. In the same statement (so the same
+// transaction) it raises each affected channel's watermark in
+// broadcast_prunes to the highest id deleted there, which is what
+// CursorState checks.
 func Prune(ctx context.Context, db *pgxpool.Pool, olderThan time.Duration) (int64, error) {
-	tag, err := db.Exec(ctx, `DELETE FROM broadcasts WHERE id <= (
-		SELECT max(id) FROM broadcasts WHERE created_at < now() - make_interval(secs => $1))`,
-		olderThan.Seconds())
+	var n int64
+	err := db.QueryRow(ctx, `WITH deleted AS (
+			DELETE FROM broadcasts WHERE id <= (
+				SELECT max(id) FROM broadcasts WHERE created_at < now() - make_interval(secs => $1))
+			RETURNING channel, id
+		), marks AS (
+			INSERT INTO broadcast_prunes (channel, max_id)
+			SELECT channel, max(id) FROM deleted GROUP BY channel
+			ON CONFLICT (channel) DO UPDATE
+				SET max_id = greatest(broadcast_prunes.max_id, EXCLUDED.max_id)
+		)
+		SELECT count(*) FROM deleted`, olderThan.Seconds()).Scan(&n)
 	if err != nil {
 		return 0, fmt.Errorf("broadcast: prune: %w", err)
 	}
-	return tag.RowsAffected(), nil
+	return n, nil
 }

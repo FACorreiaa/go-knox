@@ -117,47 +117,86 @@ func publish(t *testing.T, db *pgxpool.Pool, channel string, n int) []int64 {
 	return ids
 }
 
-func TestCursorState(t *testing.T) {
+// pruneThrough backdates every row up to id past retention and prunes,
+// as broadcasts:prune would: rows up to id go, the watermarks move.
+func pruneThrough(t *testing.T, db *pgxpool.Pool, id int64) {
+	t.Helper()
 	ctx := context.Background()
-	db := tests.DB(t)
+	if _, err := db.Exec(ctx, `UPDATE broadcasts SET created_at = now() - interval '2 hours' WHERE id <= $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := broadcast.Prune(ctx, db, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+}
 
-	check := func(last int64, want bool) {
+func checkCursor(t *testing.T, db *pgxpool.Pool, channels []string, last int64, want bool) {
+	t.Helper()
+	got, err := broadcast.CursorState(context.Background(), db, channels, last)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != want {
+		t.Errorf("CursorState(%v, %d) = %v, want %v", channels, last, got, want)
+	}
+}
+
+func TestCursorState(t *testing.T) {
+	db := tests.DB(t)
+	a, b := []string{"a"}, []string{"b"}
+	check := func(ch []string, last int64, want bool) {
 		t.Helper()
-		got, err := broadcast.CursorState(ctx, db, last)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got != want {
-			t.Errorf("CursorState(%d) = %v, want %v", last, got, want)
-		}
+		checkCursor(t, db, ch, last, want)
 	}
 
 	// Empty table, sequence never used: any cursor > 0 is from elsewhere.
-	check(0, false)
-	check(1, true)
+	check(a, 0, false)
+	check(a, 1, true)
 
 	ids := publish(t, db, "a", 4) // 1..4
-	check(0, false)
-	check(ids[0], false)
-	check(ids[3], false)
-	check(ids[3]+1, true) // ahead of the sequence
+	check(a, 0, false)
+	check(a, ids[0], false)
+	check(a, ids[3], false)
+	check(a, ids[3]+1, true) // ahead of the sequence
 
-	// Prune 1..2, as Prune does: everything below min(id) is gone.
-	if _, err := db.Exec(ctx, `DELETE FROM broadcasts WHERE id <= $1`, ids[1]); err != nil {
-		t.Fatal(err)
-	}
-	check(0, false)      // 0 never resets
-	check(ids[0], true)  // id 2 was pruned
-	check(ids[1], false) // next is 3, still there
-	check(ids[3], false)
+	pruneThrough(t, db, ids[1]) // 1..2 gone; a's watermark is 2
+	check(a, 0, false)          // 0 never resets
+	check(a, ids[0], true)      // id 2 on a was pruned
+	check(a, ids[1], false)     // next is 3, still there
+	check(a, ids[3], false)
+	check(b, ids[0], false) // nothing on b was pruned
+	check([]string{"b", "a"}, ids[0], true)
 
-	// Everything pruned: oldest is seqLast+1.
-	if _, err := db.Exec(ctx, `DELETE FROM broadcasts`); err != nil {
-		t.Fatal(err)
-	}
-	check(ids[2], true)
-	check(ids[3], false)
-	check(ids[3]+1, true)
+	pruneThrough(t, db, ids[3]) // everything gone
+	check(a, ids[2], true)
+	check(a, ids[3], false)
+	check(a, ids[3]+1, true)
+}
+
+// An idle tab's cursor on a quiet channel stays valid however far pruning
+// of other channels moves past it.
+func TestCursorStateQuietChannelSurvivesOtherPrunes(t *testing.T) {
+	db := tests.DB(t)
+	quiet := publish(t, db, "quiet", 1)
+	busy := publish(t, db, "busy", 3)
+	cursor := busy[2] // the dashboard seeds the global last id
+	busy = append(busy, publish(t, db, "busy", 3)...)
+	pruneThrough(t, db, busy[4]) // quiet's own row and busy past the cursor
+	checkCursor(t, db, []string{"quiet"}, cursor, false)
+	checkCursor(t, db, []string{"quiet"}, quiet[0], false)
+	checkCursor(t, db, []string{"busy"}, cursor, true)
+	checkCursor(t, db, []string{"quiet", "busy"}, cursor, true)
+}
+
+// A quiet channel that is itself pruned past the cursor resets.
+func TestCursorStateQuietChannelPrunedPastCursor(t *testing.T) {
+	db := tests.DB(t)
+	cursor := publish(t, db, "quiet", 1)[0]
+	later := publish(t, db, "quiet", 1)[0]
+	publish(t, db, "busy", 2)
+	pruneThrough(t, db, later)
+	checkCursor(t, db, []string{"quiet"}, cursor, true)
+	checkCursor(t, db, []string{"quiet"}, later, false)
 }
 
 func TestReplay(t *testing.T) {

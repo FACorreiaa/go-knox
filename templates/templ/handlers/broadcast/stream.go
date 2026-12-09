@@ -37,11 +37,11 @@ const replayPage = 500
 // Stream subscribes to ?channels=a,b,... and streams their messages as
 // server-sent events. Guests may subscribe to public channels. A client
 // with a cursor (Last-Event-ID or ?last_event_id=) first gets what it
-// missed, or a reset event if that is no longer stored. A session
-// stream ends when its session is logged out or expires or the user's
-// session_version changes, and a token stream when its token is revoked or
-// expires, checked at every heartbeat. After connecting it never touches
-// the session.
+// missed on its channels, or a reset event if some of that was pruned. A
+// session stream ends when its session is logged out or expires or the
+// user's session_version changes, and a token stream when its token is
+// revoked or expires, checked at every heartbeat. After connecting it
+// never touches the session.
 func Stream(s *services.Services) echo.HandlerFunc {
 	return func(c *echo.Context) error {
 		channels, ok := parseChannels(c.QueryParam("channels"))
@@ -168,8 +168,9 @@ func sessionExists(ctx context.Context, store scs.Store, token string) (bool, er
 	return found, err
 }
 
-// replay writes what the client missed after last: a reset event if that is
-// gone (lastSent is then 0: live delivers everything), else up to
+// replay writes what the client missed after last on channels: a reset
+// event if part of that was pruned or the cursor was never issued here
+// (bcast.CursorState; lastSent is then 0: live delivers everything), else up to
 // replayPage messages. lastSent is the highest id the client now has: the
 // last one replayed, or the cursor itself when nothing was. The cursor
 // counts because the client already has every id up to it, and the hub may
@@ -178,7 +179,7 @@ func sessionExists(ctx context.Context, store scs.Store, token string) (bool, er
 // for the next page.
 func replay(ctx context.Context, s *services.Services, w http.ResponseWriter,
 	channels []string, last int64) (lastSent int64, more bool, err error) {
-	reset, err := bcast.CursorState(ctx, s.DB, last)
+	reset, err := bcast.CursorState(ctx, s.DB, channels, last)
 	if err != nil {
 		return 0, false, err
 	}

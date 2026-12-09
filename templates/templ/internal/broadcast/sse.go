@@ -87,23 +87,24 @@ func ParseCursor(header, query string) (last int64, ok bool, err error) {
 	return last, ok, nil
 }
 
-// CursorState reports whether a client whose last seen id is last must get
-// a reset instead of a replay. Ids are global: with oldest the lowest id
-// still stored (or the next id when none are) and seqLast the sequence's
-// last value, last > 0 resets iff rows after it were pruned
-// (last+1 < oldest) or it was never issued here (last > seqLast, e.g. a
-// cursor from before migrate:fresh). A cursor of 0 never resets.
-func CursorState(ctx context.Context, db *pgxpool.Pool, last int64) (reset bool, err error) {
+// CursorState reports whether a client whose last seen id is last on
+// channels must get a reset instead of a replay. A cursor of 0 never
+// resets. Otherwise it resets iff it was never issued here (last above the
+// sequence's last value, e.g. a cursor from before migrate:fresh) or Prune
+// deleted a message after it on one of channels (a watermark in
+// broadcast_prunes above last). Pruning other channels does not count, so
+// an idle client on a quiet channel keeps a valid cursor.
+func CursorState(ctx context.Context, db *pgxpool.Pool, channels []string, last int64) (reset bool, err error) {
 	if last == 0 {
 		return false, nil
 	}
-	var oldest, seqLast int64
-	err = db.QueryRow(ctx, `SELECT coalesce((SELECT min(id) FROM broadcasts), q.last + 1), q.last
-		FROM (SELECT coalesce(pg_sequence_last_value('broadcasts_id_seq'), 0) AS last) q`).Scan(&oldest, &seqLast)
+	err = db.QueryRow(ctx, `SELECT $2 > coalesce(pg_sequence_last_value('broadcasts_id_seq'), 0)
+		OR EXISTS (SELECT 1 FROM broadcast_prunes WHERE channel = ANY($1) AND max_id > $2)`,
+		channels, last).Scan(&reset)
 	if err != nil {
 		return false, fmt.Errorf("broadcast: cursor state: %w", err)
 	}
-	return last+1 < oldest || last > seqLast, nil
+	return reset, nil
 }
 
 // Replay returns up to limit messages on channels with id after after, in

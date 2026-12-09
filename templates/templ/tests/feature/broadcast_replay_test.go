@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"app/internal/broadcast"
 	"app/services"
 	"app/tests"
 )
@@ -39,6 +40,19 @@ func syncHub(t *testing.T, s *services.Services) {
 	case <-sub.C():
 	case <-time.After(2 * time.Second):
 		t.Fatal("hub did not deliver the probe within 2s")
+	}
+}
+
+// pruneThrough backdates every row up to id past retention and runs
+// broadcast.Prune, as broadcasts:prune would.
+func pruneThrough(t *testing.T, s *services.Services, id int64) {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := s.DB.Exec(ctx, `UPDATE broadcasts SET created_at = now() - interval '2 hours' WHERE id <= $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := broadcast.Prune(ctx, s.DB, time.Hour); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -320,15 +334,13 @@ func TestReplayBrowserReconnectKeepsStaticQuery(t *testing.T) {
 	wantID(t, nextEvent(t, st), id)
 }
 
-func TestReplayTooOldCursorResets(t *testing.T) {
+func TestReplayPrunedCursorResets(t *testing.T) {
 	c, s := replayClient(t)
 	var ids []int64
 	for range 4 {
 		ids = append(ids, send(t, s, "c", "e", "x"))
 	}
-	if _, err := s.DB.Exec(context.Background(), `DELETE FROM broadcasts WHERE id <= $1`, ids[2]); err != nil {
-		t.Fatal(err)
-	}
+	pruneThrough(t, s, ids[2])
 	syncHub(t, s)
 	st := c.Stream("/broadcast?channels=c&last_event_id=" + itoa(ids[0]))
 	firstFrame(t, st, preamble)
@@ -343,9 +355,7 @@ func TestReplayCursorZeroNeverResets(t *testing.T) {
 	for range 3 {
 		ids = append(ids, send(t, s, "c", "e", "x"))
 	}
-	if _, err := s.DB.Exec(context.Background(), `DELETE FROM broadcasts WHERE id = $1`, ids[0]); err != nil {
-		t.Fatal(err)
-	}
+	pruneThrough(t, s, ids[0])
 	st := c.Stream("/broadcast?channels=c&last_event_id=0")
 	wantID(t, nextEvent(t, st), ids[1])
 	wantID(t, nextEvent(t, st), ids[2])
@@ -360,6 +370,38 @@ func TestReplayQuietChannelNoReset(t *testing.T) {
 	st := c.Stream("/broadcast?channels=quiet&last_event_id=" + itoa(quiet))
 	id := send(t, s, "quiet", "e", "live")
 	wantID(t, nextEvent(t, st), id)
+}
+
+// An idle dashboard: its cursor is the global last id, its own channel
+// stays quiet, and other traffic is pruned past the cursor. It missed
+// nothing, so a reconnect replays instead of resetting.
+func TestReplayIdleCursorSurvivesOtherChannelPrune(t *testing.T) {
+	c, s := replayClient(t)
+	send(t, s, "quiet", "e", "x")
+	cursor := send(t, s, "busy", "e", "x")
+	var last int64
+	for range 3 {
+		last = send(t, s, "busy", "e", "x")
+	}
+	pruneThrough(t, s, last)
+	syncHub(t, s)
+	st := c.Stream("/broadcast?channels=quiet&last_event_id=" + itoa(cursor))
+	firstFrame(t, st, preamble)
+	id := send(t, s, "quiet", "e", "live")
+	wantID(t, nextEvent(t, st), id)
+}
+
+// A quiet channel whose own unseen messages were pruned resets.
+func TestReplayQuietChannelPrunedPastCursorResets(t *testing.T) {
+	c, s := replayClient(t)
+	cursor := send(t, s, "quiet", "e", "x")
+	missed := send(t, s, "quiet", "e", "x")
+	send(t, s, "busy", "e", "x")
+	pruneThrough(t, s, missed)
+	syncHub(t, s)
+	st := c.Stream("/broadcast?channels=quiet&last_event_id=" + itoa(cursor))
+	firstFrame(t, st, preamble)
+	firstFrame(t, st, tests.Event{Event: "reset", Data: "reset"})
 }
 
 func TestReplayCursorAheadResets(t *testing.T) {

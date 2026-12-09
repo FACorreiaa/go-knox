@@ -2,6 +2,7 @@ package broadcast_test
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -188,11 +189,17 @@ func TestConcurrentPublishersCommitInIdOrder(t *testing.T) {
 func TestPruneDeletesContiguousPrefix(t *testing.T) {
 	ctx := context.Background()
 	db := tests.DB(t)
-	for _, age := range []string{"2 hours", "30 minutes", "2 hours", "0 seconds"} {
+	for _, r := range []struct{ channel, age string }{
+		{"c", "2 hours"}, {"d", "30 minutes"}, {"c", "2 hours"}, {"e", "0 seconds"},
+	} {
 		if _, err := db.Exec(ctx, `INSERT INTO broadcasts (channel, event, data, created_at)
-			VALUES ('c', 'e', 'd', now() - $1::interval)`, age); err != nil {
+			VALUES ($1, 'e', 'd', now() - $2::interval)`, r.channel, r.age); err != nil {
 			t.Fatal(err)
 		}
+	}
+	// Watermarks from earlier prunes: c's is above anything deleted now.
+	if _, err := db.Exec(ctx, `INSERT INTO broadcast_prunes (channel, max_id) VALUES ('c', 99), ('d', 1), ('x', 7)`); err != nil {
+		t.Fatal(err)
 	}
 	n, err := broadcast.Prune(ctx, db, time.Hour)
 	if err != nil {
@@ -211,5 +218,45 @@ func TestPruneDeletesContiguousPrefix(t *testing.T) {
 	last, err := broadcast.LastID(ctx, db)
 	if err != nil || last != 4 {
 		t.Fatalf("LastID = %d, %v", last, err)
+	}
+
+	// Each channel that lost rows keeps the highest id it lost, never lower.
+	rows, err := db.Query(ctx, `SELECT channel || '=' || max_id FROM broadcast_prunes ORDER BY channel`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	marks, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"c=99", "d=2", "x=7"}; !slices.Equal(marks, want) {
+		t.Fatalf("watermarks = %v, want %v", marks, want)
+	}
+
+	// Nothing old enough: nothing deleted, no watermark moves.
+	if n, err := broadcast.Prune(ctx, db, time.Hour); err != nil || n != 0 {
+		t.Fatalf("second Prune = %d, %v; want 0", n, err)
+	}
+}
+
+// A fresh watermark row is the highest id deleted on its channel.
+func TestPruneRecordsWatermark(t *testing.T) {
+	ctx := context.Background()
+	db := tests.DB(t)
+	for range 3 {
+		if _, err := db.Exec(ctx, `INSERT INTO broadcasts (channel, event, data, created_at)
+			VALUES ('c', 'e', 'd', now() - interval '2 hours')`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := broadcast.Prune(ctx, db, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	var mark int64
+	if err := db.QueryRow(ctx, `SELECT max_id FROM broadcast_prunes WHERE channel = 'c'`).Scan(&mark); err != nil {
+		t.Fatal(err)
+	}
+	if mark != 3 {
+		t.Fatalf("watermark = %d, want 3", mark)
 	}
 }
