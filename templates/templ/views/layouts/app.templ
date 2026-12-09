@@ -14,6 +14,8 @@ type Page struct {
 	Vite      *vite.Vite
 	FlashKind string
 	FlashMsg  string
+	// Stream is the SSE URL to subscribe to; empty means no live updates.
+	Stream string
 	// User is the logged-in user, nil for a guest.
 	User *models.User
 }
@@ -21,6 +23,14 @@ type Page struct {
 // hxHeaders makes htmx send the CSRF token on every request it issues.
 func hxHeaders(token string) (string, error) {
 	return templ.JSONString(map[string]string{"X-CSRF-Token": token})
+}
+
+// streamAttrs turns the page into an SSE subscriber when it has a stream.
+func streamAttrs(p Page) templ.Attributes {
+	if p.Stream == "" {
+		return nil
+	}
+	return templ.Attributes{"hx-ext": "sse", "sse-connect": p.Stream}
 }
 
 func title(p Page) string {
@@ -42,7 +52,7 @@ templ App(p Page) {
 				@vite.Assets(p.Vite, "resources/js/app.ts")
 			}
 		</head>
-		<body class="flex min-h-full flex-col bg-gray-50 text-gray-900 antialiased" hx-headers={ hxHeaders(p.CSRFToken) }>
+		<body class="flex min-h-full flex-col bg-gray-50 text-gray-900 antialiased" hx-headers={ hxHeaders(p.CSRFToken) } { streamAttrs(p)... }>
 			@nav(p)
 			@components.Flash(p.FlashKind, p.FlashMsg)
 			{ children... }

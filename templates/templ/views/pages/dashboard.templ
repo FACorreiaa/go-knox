@@ -9,6 +9,10 @@ templ Dashboard(p layouts.Page) {
 			if p.User != nil {
 				<p class="text-gray-600">Signed in as { p.User.Name } ({ p.User.Email }).</p>
 			}
+			<div>
+				<button type="button" hx-post="/dashboard/notify" hx-swap="none" class="rounded-md bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white shadow-sm hover:bg-indigo-500">Send test notification</button>
+			</div>
+			<ul id="notifications" sse-swap="notification" hx-swap="afterbegin" class="flex flex-col gap-2"></ul>
 		</main>
 	}
 }

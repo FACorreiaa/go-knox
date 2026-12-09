@@ -1,0 +1,11 @@
+package components
+
+import "time"
+
+// Notification is one live dashboard entry, swapped into #notifications.
+templ Notification(msg string, at time.Time) {
+	<li class="rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm text-indigo-900">
+		<span class="font-medium">{ msg }</span>
+		<span class="ml-2 text-indigo-600">{ at.Format("15:04:05") }</span>
+	</li>
+}

@@ -1,0 +1,49 @@
+package feature_test
+
+import (
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+	"testing"
+
+	"app/tests"
+)
+
+func TestDashboardStreamURLCarriesCursor(t *testing.T) {
+	c, s := streamClient(t, 0)
+	u := createUser(t, verified)
+	send(t, s, "announcements", "notice", "one")
+	last := send(t, s, "announcements", "notice", "two")
+	tests.LoginAs(c, u, false)
+	c.Get("/dashboard").
+		AssertOK().
+		AssertSee(`hx-ext="sse"`).
+		AssertSee(fmt.Sprintf(`sse-connect="/broadcast?channels=user.%d&amp;last_event_id=%d"`, u.ID, last))
+}
+
+func TestWelcomeHasNoStream(t *testing.T) {
+	c := tests.New(t)
+	c.Get("/").AssertOK().AssertDontSee("sse-connect")
+}
+
+func TestNotifyBroadcastsToOwnChannel(t *testing.T) {
+	c, _ := streamClient(t, 0)
+	u := createUser(t, verified)
+	tests.LoginAs(c, u, false)
+	st := c.Stream("/broadcast?channels=user." + strconv.FormatInt(u.ID, 10))
+	c.PostForm("/dashboard/notify", nil).AssertStatus(http.StatusNoContent)
+	ev := nextEvent(t, st)
+	if ev.Event != "notification" {
+		t.Fatalf("event = %q, want notification", ev.Event)
+	}
+	if !strings.Contains(ev.Data, "Test notification") {
+		t.Fatalf("data = %q", ev.Data)
+	}
+}
+
+func TestNotifyRequiresAuth(t *testing.T) {
+	c := tests.New(t)
+	res := c.PostForm("/dashboard/notify", nil)
+	assertRedirect(t, res, "/login")
+}
