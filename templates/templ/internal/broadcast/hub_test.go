@@ -133,9 +133,26 @@ func TestHubReconnectReplaysMissed(t *testing.T) {
 	sub := h.Subscribe([]string{"c"})
 	defer sub.Close()
 
+	// pg_stat_activity is server-wide: the dev database's serve hub shares
+	// this server, and earlier tests' hub backends may still be closing.
+	// Wait until this hub's backend is the only one in this database.
+	const hubBackends = `FROM pg_stat_activity
+		WHERE application_name = 'goknox-broadcast-hub' AND datname = current_database()`
+	var listed int
+	for deadline := time.Now().Add(2 * time.Second); ; {
+		if err := db.QueryRow(ctx, `SELECT count(*) `+hubBackends).Scan(&listed); err != nil {
+			t.Fatal(err)
+		}
+		if listed == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d hub backends in this database after 2s, want 1", listed)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 	var killed int
-	if err := db.QueryRow(ctx, `SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity
-		WHERE application_name = 'goknox-broadcast-hub'`).Scan(&killed); err != nil {
+	if err := db.QueryRow(ctx, `SELECT count(pg_terminate_backend(pid)) `+hubBackends).Scan(&killed); err != nil {
 		t.Fatal(err)
 	}
 	if killed != 1 {
