@@ -10,7 +10,7 @@ Design and phase plan: [docs/superpowers/specs/2026-12-04-goknox-design.md](docs
 go install github.com/FACorreiaa/go-knox/cmd/goknox@latest
 ```
 
-Needs Go 1.26 or later. The templates are embedded in the binary, so no checkout is needed.
+Needs Go 1.26 or later; generated apps need Go 1.26.10 or later. The templates are embedded in the binary, so no checkout is needed.
 
 ## Usage
 

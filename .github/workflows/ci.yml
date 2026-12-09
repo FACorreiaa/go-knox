@@ -18,7 +18,9 @@ jobs:
 
       - uses: actions/setup-go@v6
         with:
-          go-version-file: go.mod
+          # The reference app's go.mod has the higher floor (go-mail needs
+          # 1.26.10), and setup-go pins GOTOOLCHAIN=local.
+          go-version-file: templates/templ/go.mod
           cache-dependency-path: |
             go.sum
             templates/templ/go.sum
