@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -20,6 +21,13 @@ const (
 	loadPage         = 1000
 	minBackoff       = 100 * time.Millisecond
 	maxBackoff       = 5 * time.Second
+	// safetyPoll bounds each wait for a notification. When it passes
+	// quietly the hub polls: that delivers anything a lost notification
+	// would have announced and, with queryTimeout, notices a half-open
+	// connection well before TCP keepalive does.
+	safetyPoll = 30 * time.Second
+	// queryTimeout bounds each query of a load.
+	queryTimeout = 10 * time.Second
 )
 
 var (
@@ -36,6 +44,10 @@ type Hub struct {
 	cfg   *pgx.ConnConfig
 	log   *slog.Logger
 	ready chan struct{}
+
+	// pollInterval is how long a wait for a notification lasts before the
+	// hub polls anyway (safetyPoll; tests shorten it).
+	pollInterval time.Duration
 
 	// lastSeen is the highest id loaded; only Run's goroutine touches it.
 	lastSeen    int64
@@ -57,7 +69,7 @@ func NewHub(db *pgxpool.Pool, log *slog.Logger) *Hub {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	return &Hub{cfg: cfg, log: log, ready: make(chan struct{}), subs: map[*Subscription]struct{}{}}
+	return &Hub{cfg: cfg, log: log, ready: make(chan struct{}), pollInterval: safetyPoll, subs: map[*Subscription]struct{}{}}
 }
 
 // Ready is closed once the hub first listens and knows the latest id.
@@ -116,8 +128,8 @@ func (h *Hub) listen(ctx context.Context) (connected bool, err error) {
 	for {
 		// The payload is not needed: load reads every row after lastSeen,
 		// so coalesced or missed notifications lose nothing.
-		if _, err := conn.WaitForNotification(ctx); err != nil {
-			return true, fmt.Errorf("wait: %w", err)
+		if err := h.wait(ctx, conn); err != nil {
+			return true, err
 		}
 		if err := h.load(ctx, conn); err != nil {
 			return true, err
@@ -125,16 +137,31 @@ func (h *Hub) listen(ctx context.Context) (connected bool, err error) {
 	}
 }
 
+// wait returns when a notification arrives or pollInterval passes without
+// one; either way the caller loads next. The quiet case is the safety poll,
+// not a failure: the connection stays. Any other error, or ctx ending, is
+// returned.
+func (h *Hub) wait(ctx context.Context, conn *pgx.Conn) error {
+	waitCtx, cancel := context.WithTimeout(ctx, h.pollInterval)
+	defer cancel()
+	_, err := conn.WaitForNotification(waitCtx)
+	switch {
+	case err == nil:
+		return nil
+	case ctx.Err() != nil:
+		return ctx.Err()
+	case errors.Is(waitCtx.Err(), context.DeadlineExceeded) && pgconn.Timeout(err) && !conn.IsClosed():
+		return nil
+	default:
+		return fmt.Errorf("wait: %w", err)
+	}
+}
+
 // load delivers every row after lastSeen in id order, a page at a time.
 // Publishers commit ids in order, so nothing below a seen id appears later.
 func (h *Hub) load(ctx context.Context, conn *pgx.Conn) error {
 	for {
-		rows, err := conn.Query(ctx, `SELECT id, channel, event, data FROM broadcasts
-			WHERE id > $1 ORDER BY id LIMIT $2`, h.lastSeen, loadPage)
-		if err != nil {
-			return fmt.Errorf("load: %w", err)
-		}
-		page, err := pgx.CollectRows(rows, pgx.RowToStructByPos[Message])
+		page, err := h.loadPage(ctx, conn)
 		if err != nil {
 			return fmt.Errorf("load: %w", err)
 		}
@@ -146,6 +173,19 @@ func (h *Hub) load(ctx context.Context, conn *pgx.Conn) error {
 			return nil
 		}
 	}
+}
+
+// loadPage reads up to loadPage rows after lastSeen within queryTimeout,
+// so a half-open connection fails here instead of hanging.
+func (h *Hub) loadPage(ctx context.Context, conn *pgx.Conn) ([]Message, error) {
+	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
+	defer cancel()
+	rows, err := conn.Query(ctx, `SELECT id, channel, event, data FROM broadcasts
+		WHERE id > $1 ORDER BY id LIMIT $2`, h.lastSeen, loadPage)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[Message])
 }
 
 // deliver sends m to every subscriber of its channel without blocking,

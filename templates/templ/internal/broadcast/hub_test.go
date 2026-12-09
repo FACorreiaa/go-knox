@@ -8,18 +8,23 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"app/internal/broadcast"
 	"app/tests"
 )
 
-// startHub runs a hub until the test ends and waits for it to be ready. The
+// startHub runs a hub until the test ends and waits for it to be ready,
+// after applying opts to it. The
 // returned stop cancels it, waits for Run and returns Run's error; it is safe
 // to call more than once.
-func startHub(t *testing.T, db *pgxpool.Pool) (*broadcast.Hub, func() error) {
+func startHub(t *testing.T, db *pgxpool.Pool, opts ...func(*broadcast.Hub)) (*broadcast.Hub, func() error) {
 	t.Helper()
 	h := broadcast.NewHub(db, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	for _, o := range opts {
+		o(h) // before Run, so Run's goroutine sees it
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- h.Run(ctx) }()
@@ -255,5 +260,57 @@ func TestHubSubscriptionCloseIsIdempotent(t *testing.T) {
 	}
 	if sub.Err() != nil {
 		t.Fatalf("Err() = %v after Close, want nil", sub.Err())
+	}
+}
+
+// hubBackendPID waits until exactly one hub backend is connected to this
+// database and returns its pid. pg_stat_activity is server-wide, and
+// earlier tests' hub backends may still be closing.
+func hubBackendPID(t *testing.T, db *pgxpool.Pool) int32 {
+	t.Helper()
+	ctx := context.Background()
+	for deadline := time.Now().Add(2 * time.Second); ; {
+		rows, err := db.Query(ctx, `SELECT pid FROM pg_stat_activity
+			WHERE application_name = 'goknox-broadcast-hub' AND datname = current_database()`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pids, err := pgx.CollectRows(rows, pgx.RowTo[int32])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(pids) == 1 {
+			return pids[0]
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d hub backends in this database after 2s, want 1", len(pids))
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// A row committed without a NOTIFY still arrives: each quiet wait ends in a
+// poll. The poll is not a connection failure, so the hub keeps its
+// connection.
+func TestHubSafetyPollDeliversWithoutNotify(t *testing.T) {
+	ctx := context.Background()
+	db := tests.DB(t)
+	h, _ := startHub(t, db, func(h *broadcast.Hub) { broadcast.SetPollInterval(h, 50*time.Millisecond) })
+	sub := h.Subscribe([]string{"c"})
+	defer sub.Close()
+	pid := hubBackendPID(t, db)
+
+	for i := range 3 {
+		var id int64
+		if err := db.QueryRow(ctx, `INSERT INTO broadcasts (channel, event, data)
+			VALUES ('c', 'note', $1) RETURNING id`, fmt.Sprint(i)).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		if m := recv(t, sub, 2*time.Second); m.ID != id || m.Data != fmt.Sprint(i) {
+			t.Fatalf("message %d = %+v, want id %d", i, m, id)
+		}
+	}
+	if got := hubBackendPID(t, db); got != pid {
+		t.Fatalf("hub backend pid %d became %d: a quiet wait reconnected", pid, got)
 	}
 }
