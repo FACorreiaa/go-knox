@@ -23,8 +23,14 @@ const maxChannels = 20
 // defaultHeartbeat stands in for a non-positive BROADCAST_HEARTBEAT.
 const defaultHeartbeat = 20 * time.Second
 
+// replayPage is how many missed messages one connection replays; a client
+// further behind reconnects at once for the next page.
+const replayPage = 500
+
 // Stream subscribes to ?channels=a,b,... and streams their messages as
-// server-sent events. Guests may subscribe to public channels. A session
+// server-sent events. Guests may subscribe to public channels. A client
+// with a cursor (Last-Event-ID or ?last_event_id=) first gets what it
+// missed, or a reset event if that is no longer stored. A session
 // stream ends when the user's session_version changes and a token stream
 // when its token is revoked or expires, checked at every heartbeat. After
 // connecting it never touches the session.
@@ -33,6 +39,10 @@ func Stream(s *services.Services) echo.HandlerFunc {
 		channels, ok := parseChannels(c.QueryParam("channels"))
 		if !ok {
 			return echo.NewHTTPError(http.StatusBadRequest, "The channels parameter must list 1 to 20 channels.")
+		}
+		last, hasCursor, err := bcast.ParseCursor(c.Request().Header.Get("Last-Event-ID"), c.QueryParam("last_event_id"))
+		if err != nil {
+			return echo.NewHTTPError(http.StatusBadRequest, "The last event id must be a non-negative integer.")
 		}
 		ctx := c.Request().Context()
 		u, _ := models.CurrentUser(ctx)
@@ -46,6 +56,8 @@ func Stream(s *services.Services) echo.HandlerFunc {
 		}
 		still := stillAuthorised(s, ctx, u)
 
+		// Subscribe before replaying, so nothing committed in between is
+		// lost; live then drops what replay already sent.
 		sub := s.Hub.Subscribe(channels)
 		defer sub.Close()
 
@@ -60,11 +72,26 @@ func Stream(s *services.Services) echo.HandlerFunc {
 			return nil
 		}
 
+		var lastSent int64
+		if hasCursor {
+			var more bool
+			lastSent, more, err = replay(ctx, s, w, channels, last)
+			if err != nil {
+				if ctx.Err() == nil {
+					s.Log.Warn("broadcast stream: replay failed; closing", "err", err)
+				}
+				return nil
+			}
+			if rc.Flush() != nil || more {
+				return nil
+			}
+		}
+
 		heartbeat := s.Config.BroadcastHeartbeat
 		if heartbeat <= 0 {
 			heartbeat = defaultHeartbeat
 		}
-		live(ctx, s, w, rc, sub, heartbeat, still)
+		live(ctx, s, w, rc, sub, heartbeat, still, lastSent)
 		// Headers are sent: whatever ended the stream, there is no error
 		// response left to write. The client reconnects.
 		return nil
@@ -110,11 +137,44 @@ func stillAuthorised(s *services.Services, ctx context.Context, u *models.User) 
 	return func(context.Context) (bool, error) { return true, nil }
 }
 
+// replay writes what the client missed after last: a reset event if that is
+// gone (lastSent is then 0: live delivers everything), else up to
+// replayPage messages. lastSent is the highest id the client now has. If
+// more is true it also wrote retry: 0 and the stream should end, so the
+// client reconnects for the next page.
+func replay(ctx context.Context, s *services.Services, w http.ResponseWriter,
+	channels []string, last int64) (lastSent int64, more bool, err error) {
+	reset, err := bcast.CursorState(ctx, s.DB, last)
+	if err != nil {
+		return 0, false, err
+	}
+	if reset {
+		return 0, false, bcast.WriteReset(w)
+	}
+	page, err := bcast.Replay(ctx, s.DB, channels, last, replayPage+1)
+	if err != nil {
+		return 0, false, err
+	}
+	more = len(page) > replayPage
+	lastSent = last
+	for _, m := range page[:min(len(page), replayPage)] {
+		if err := bcast.WriteEvent(w, m); err != nil {
+			return 0, false, err
+		}
+		lastSent = m.ID
+	}
+	if more {
+		return lastSent, true, bcast.WriteRetryNow(w)
+	}
+	return lastSent, false, nil
+}
+
 // live writes each message of sub as it arrives and a ping at every
-// heartbeat, until the subscription ends (hub stopped, slow reader), the
+// heartbeat, skipping any with an id up to lastSent (already replayed),
+// until the subscription ends (hub stopped, slow reader), the
 // client goes away, a write fails or still reports false.
 func live(ctx context.Context, s *services.Services, w http.ResponseWriter, rc *http.ResponseController,
-	sub *bcast.Subscription, heartbeat time.Duration, still func(context.Context) (bool, error)) {
+	sub *bcast.Subscription, heartbeat time.Duration, still func(context.Context) (bool, error), lastSent int64) {
 	ticker := time.NewTicker(heartbeat)
 	defer ticker.Stop()
 	for {
@@ -124,6 +184,9 @@ func live(ctx context.Context, s *services.Services, w http.ResponseWriter, rc *
 		case m, ok := <-sub.C():
 			if !ok {
 				return
+			}
+			if m.ID <= lastSent {
+				continue
 			}
 			if bcast.WriteEvent(w, m) != nil || rc.Flush() != nil {
 				return

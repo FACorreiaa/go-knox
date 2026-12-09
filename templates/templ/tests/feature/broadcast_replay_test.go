@@ -1,0 +1,276 @@
+package feature_test
+
+import (
+	"context"
+	"net/http"
+	"slices"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"app/services"
+	"app/tests"
+)
+
+// replayClient is streamClient with the public test channels c, quiet and
+// busy registered.
+func replayClient(t *testing.T) (*tests.Client, *services.Services) {
+	t.Helper()
+	var svc *services.Services
+	c := tests.New(t, tests.WithServices(func(s *services.Services) {
+		svc = s
+		for _, ch := range []string{"c", "quiet", "busy"} {
+			s.Channels.Public(ch)
+		}
+	}))
+	return c, svc
+}
+
+// syncHub returns once the hub has delivered every row committed so far: it
+// delivers in id order, so a probe published now arriving proves it.
+func syncHub(t *testing.T, s *services.Services) {
+	t.Helper()
+	sub := s.Hub.Subscribe([]string{"hubsync"})
+	defer sub.Close()
+	send(t, s, "hubsync", "probe", "")
+	select {
+	case <-sub.C():
+	case <-time.After(2 * time.Second):
+		t.Fatal("hub did not deliver the probe within 2s")
+	}
+}
+
+func idOf(t *testing.T, ev tests.Event) int64 {
+	t.Helper()
+	id, err := strconv.ParseInt(ev.ID, 10, 64)
+	if err != nil {
+		t.Fatalf("event %+v: bad id: %v", ev, err)
+	}
+	return id
+}
+
+func wantID(t *testing.T, ev tests.Event, id int64) {
+	t.Helper()
+	if ev.ID != strconv.FormatInt(id, 10) {
+		t.Fatalf("event = %+v, want id %d", ev, id)
+	}
+}
+
+func TestReplayWithHeader(t *testing.T) {
+	c, s := replayClient(t)
+	id1 := send(t, s, "c", "e", "one")
+	id2 := send(t, s, "c", "e", "two")
+	id3 := send(t, s, "c", "e", "three")
+	st := c.WithHeader("Last-Event-ID", itoa(id1)).Stream("/broadcast?channels=c")
+	ev := nextEvent(t, st)
+	if ev != (tests.Event{ID: itoa(id2), Event: "e", Data: "two"}) {
+		t.Fatalf("first replayed = %+v", ev)
+	}
+	wantID(t, nextEvent(t, st), id3)
+	id4 := send(t, s, "c", "e", "four")
+	wantID(t, nextEvent(t, st), id4)
+}
+
+func TestReplayWithQuery(t *testing.T) {
+	c, s := replayClient(t)
+	id1 := send(t, s, "c", "e", "one")
+	id2 := send(t, s, "c", "e", "two")
+	id3 := send(t, s, "c", "e", "three")
+	// The query wins over the header.
+	st := c.WithHeader("Last-Event-ID", itoa(id2)).Stream("/broadcast?channels=c&last_event_id=" + itoa(id1))
+	wantID(t, nextEvent(t, st), id2)
+	wantID(t, nextEvent(t, st), id3)
+	id4 := send(t, s, "c", "e", "four")
+	wantID(t, nextEvent(t, st), id4)
+}
+
+func TestReplayBadCursor400(t *testing.T) {
+	c, _ := replayClient(t)
+	for name, cl := range map[string]*tests.Client{
+		"query abc":           c,
+		"header -1":           c.WithHeader("Last-Event-ID", "-1"),
+		"bad query, good hdr": c.WithHeader("Last-Event-ID", "1"),
+	} {
+		path := "/broadcast?channels=c"
+		if name != "header -1" {
+			path += "&last_event_id=abc"
+		}
+		if got := cl.StreamStatus(path); got != http.StatusBadRequest {
+			t.Errorf("%s: status %d, want 400", name, got)
+		}
+	}
+	if got := c.StreamStatus("/broadcast?channels=c&last_event_id=99999999999999999999"); got != http.StatusBadRequest {
+		t.Errorf("overflow: status %d, want 400", got)
+	}
+}
+
+func TestStreamWithoutCursorDoesNotReplay(t *testing.T) {
+	c, s := replayClient(t)
+	send(t, s, "c", "e", "old")
+	syncHub(t, s) // so the old row cannot reach the stream live
+	st := c.Stream("/broadcast?channels=c")
+	id := send(t, s, "c", "e", "new")
+	wantID(t, nextEvent(t, st), id)
+}
+
+func TestHandoffNoDuplicate(t *testing.T) {
+	c, s := replayClient(t)
+	const n = 5
+	errc := make(chan error, 1)
+	first := make(chan struct{})
+	go func() {
+		defer close(errc)
+		for i := range n {
+			if err := s.Broadcast.To("c").Send(context.Background(), "e", strconv.Itoa(i)); err != nil {
+				errc <- err
+				return
+			}
+			if i == 0 {
+				close(first)
+			}
+		}
+	}()
+	// Connect once one row is committed, so replay is needed, while the
+	// rest are published across the subscribe/replay handoff.
+	select {
+	case <-first:
+	case err := <-errc:
+		t.Fatal(err)
+	}
+	st := c.Stream("/broadcast?channels=c&last_event_id=0")
+	var got []int64
+	for len(got) < n {
+		got = append(got, idOf(t, nextEvent(t, st)))
+	}
+	if err := <-errc; err != nil {
+		t.Fatal(err)
+	}
+	rows, err := s.DB.Query(context.Background(), `SELECT id FROM broadcasts WHERE channel = 'c' ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("ids = %v, want %v (each once, in order)", got, want)
+	}
+	if ev, ok := st.Next(200 * time.Millisecond); ok {
+		t.Fatalf("extra frame after the last id: %+v", ev)
+	}
+}
+
+func TestReplayPagesOver500(t *testing.T) {
+	c, s := replayClient(t)
+	const total = 1203
+	want := make([]int64, 0, total)
+	for range total {
+		want = append(want, send(t, s, "c", "e", "x"))
+	}
+	syncHub(t, s) // a lagging hub would deliver the backlog live and drop the stream as slow
+
+	var got []int64
+	cursor := int64(0)
+	pages := 0
+	for len(got) < total {
+		if pages++; pages > 5 {
+			t.Fatalf("%d ids after %d pages, want %d in 3", len(got), pages-1, total)
+		}
+		st := c.Stream("/broadcast?channels=c&last_event_id=" + itoa(cursor))
+		n := 0
+		for len(got) < total {
+			ev := nextEvent(t, st)
+			if ev.Retry != "" {
+				if ev.Retry != "0" || ev.ID != "" || ev.Event != "" {
+					t.Fatalf("page %d: bad retry frame %+v", pages, ev)
+				}
+				if n != 500 {
+					t.Fatalf("page %d: retry after %d events, want 500", pages, n)
+				}
+				if !st.Closed(time.Second) {
+					t.Fatalf("page %d: stream open after retry", pages)
+				}
+				break
+			}
+			if n++; n > 500 {
+				t.Fatalf("page %d: more than 500 events", pages)
+			}
+			cursor = idOf(t, ev)
+			got = append(got, cursor)
+		}
+		if len(got) == total {
+			// The last, short page goes live.
+			if n != total%500 {
+				t.Fatalf("last page had %d events, want %d", n, total%500)
+			}
+			id := send(t, s, "c", "e", "live")
+			wantID(t, nextEvent(t, st), id)
+		}
+	}
+	if pages != 3 {
+		t.Errorf("pages = %d, want 3", pages)
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("replayed %d ids, not the %d published in order", len(got), len(want))
+	}
+}
+
+func TestReplayTooOldCursorResets(t *testing.T) {
+	c, s := replayClient(t)
+	var ids []int64
+	for range 4 {
+		ids = append(ids, send(t, s, "c", "e", "x"))
+	}
+	if _, err := s.DB.Exec(context.Background(), `DELETE FROM broadcasts WHERE id <= $1`, ids[2]); err != nil {
+		t.Fatal(err)
+	}
+	syncHub(t, s)
+	st := c.Stream("/broadcast?channels=c&last_event_id=" + itoa(ids[0]))
+	if ev := nextEvent(t, st); ev != (tests.Event{Event: "reset", Data: "reset"}) {
+		t.Fatalf("first event = %+v, want reset", ev)
+	}
+	id := send(t, s, "c", "e", "live")
+	wantID(t, nextEvent(t, st), id)
+}
+
+func TestReplayCursorZeroNeverResets(t *testing.T) {
+	c, s := replayClient(t)
+	var ids []int64
+	for range 3 {
+		ids = append(ids, send(t, s, "c", "e", "x"))
+	}
+	if _, err := s.DB.Exec(context.Background(), `DELETE FROM broadcasts WHERE id = $1`, ids[0]); err != nil {
+		t.Fatal(err)
+	}
+	st := c.Stream("/broadcast?channels=c&last_event_id=0")
+	wantID(t, nextEvent(t, st), ids[1])
+	wantID(t, nextEvent(t, st), ids[2])
+}
+
+func TestReplayQuietChannelNoReset(t *testing.T) {
+	c, s := replayClient(t)
+	quiet := send(t, s, "quiet", "e", "x")
+	for range 50 {
+		send(t, s, "busy", "e", "x")
+	}
+	st := c.Stream("/broadcast?channels=quiet&last_event_id=" + itoa(quiet))
+	id := send(t, s, "quiet", "e", "live")
+	wantID(t, nextEvent(t, st), id)
+}
+
+func TestReplayCursorAheadResets(t *testing.T) {
+	c, s := replayClient(t)
+	send(t, s, "c", "e", "x")
+	last := send(t, s, "c", "e", "x")
+	syncHub(t, s)
+	// A cursor from another database (e.g. before migrate:fresh).
+	st := c.Stream("/broadcast?channels=c&last_event_id=" + itoa(last+1000))
+	if ev := nextEvent(t, st); ev != (tests.Event{Event: "reset", Data: "reset"}) {
+		t.Fatalf("first event = %+v, want reset", ev)
+	}
+	id := send(t, s, "c", "e", "live")
+	wantID(t, nextEvent(t, st), id)
+}

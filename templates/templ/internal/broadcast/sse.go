@@ -2,9 +2,15 @@ package broadcast
 
 import (
 	"bytes"
+	"context"
+	"errors"
+	"fmt"
 	"io"
 	"strconv"
 	"strings"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // lineBreaks turns every SSE line ending (CRLF, CR, LF) into LF.
@@ -37,4 +43,76 @@ func WriteEvent(w io.Writer, m Message) error {
 func WriteComment(w io.Writer, text string) error {
 	_, err := io.WriteString(w, ": "+text+"\n\n")
 	return err
+}
+
+// WriteReset writes the reset event: the client's cursor cannot be replayed
+// from, so it should reload its state. Data is non-empty, or browsers drop
+// the event.
+func WriteReset(w io.Writer) error {
+	_, err := io.WriteString(w, "event: reset\ndata: reset\n\n")
+	return err
+}
+
+// WriteRetryNow tells the client to reconnect at once when the stream ends;
+// it then sends its Last-Event-ID and gets the next replay page.
+func WriteRetryNow(w io.Writer) error {
+	_, err := io.WriteString(w, "retry: 0\n\n")
+	return err
+}
+
+// ErrBadCursor is returned by ParseCursor for a cursor that is not a
+// non-negative int64.
+var ErrBadCursor = errors.New("broadcast: last event id must be a non-negative integer")
+
+// ParseCursor reads the replay cursor from the Last-Event-ID header or the
+// last_event_id query parameter; the query wins when both are set. ok is
+// false when neither is set (no replay, live only).
+func ParseCursor(header, query string) (last int64, ok bool, err error) {
+	raw := header
+	if query != "" {
+		raw = query
+	}
+	if raw == "" {
+		return 0, false, nil
+	}
+	// Base 10, at most 63 bits: exactly the non-negative int64s, no sign.
+	n, err := strconv.ParseUint(raw, 10, 63)
+	if err != nil {
+		return 0, false, ErrBadCursor
+	}
+	return int64(n), true, nil
+}
+
+// CursorState reports whether a client whose last seen id is last must get
+// a reset instead of a replay. Ids are global: with oldest the lowest id
+// still stored (or the next id when none are) and seqLast the sequence's
+// last value, last > 0 resets iff rows after it were pruned
+// (last+1 < oldest) or it was never issued here (last > seqLast, e.g. a
+// cursor from before migrate:fresh). A cursor of 0 never resets.
+func CursorState(ctx context.Context, db *pgxpool.Pool, last int64) (reset bool, err error) {
+	if last == 0 {
+		return false, nil
+	}
+	var oldest, seqLast int64
+	err = db.QueryRow(ctx, `SELECT coalesce((SELECT min(id) FROM broadcasts), q.last + 1), q.last
+		FROM (SELECT coalesce(pg_sequence_last_value('broadcasts_id_seq'), 0) AS last) q`).Scan(&oldest, &seqLast)
+	if err != nil {
+		return false, fmt.Errorf("broadcast: cursor state: %w", err)
+	}
+	return last+1 < oldest || last > seqLast, nil
+}
+
+// Replay returns up to limit messages on channels with id after after, in
+// id order.
+func Replay(ctx context.Context, db *pgxpool.Pool, channels []string, after int64, limit int) ([]Message, error) {
+	rows, err := db.Query(ctx, `SELECT id, channel, event, data FROM broadcasts
+		WHERE channel = ANY($1) AND id > $2 ORDER BY id LIMIT $3`, channels, after, limit)
+	if err != nil {
+		return nil, fmt.Errorf("broadcast: replay: %w", err)
+	}
+	msgs, err := pgx.CollectRows(rows, pgx.RowToStructByPos[Message])
+	if err != nil {
+		return nil, fmt.Errorf("broadcast: replay: %w", err)
+	}
+	return msgs, nil
 }
