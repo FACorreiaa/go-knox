@@ -36,4 +36,8 @@ Tear down with `docker compose down -v` (`-v` also deletes the database volume).
 
 ## Configuration
 
-See `.env.example`: `APP_NAME`, `APP_ENV`, `APP_URL`, `APP_ADDR`, `POSTGRES_PASSWORD`, `DATABASE_URL`, `SESSION_LIFETIME`, `SESSION_REMEMBER_LIFETIME`, `TRUSTED_PROXIES`, `DB_PORT`, `APP_KEY`, `MAIL_MAILER` (`smtp` or `log`), `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_ENCRYPTION`, `MAIL_FROM_ADDRESS`, `MAIL_FROM_NAME`, `LOG_LEVEL` (`debug`, `info`, `warn` or `error`; default `info`).
+See `.env.example`: `APP_NAME`, `APP_ENV`, `APP_URL`, `APP_ADDR`, `POSTGRES_PASSWORD`, `DATABASE_URL`, `SESSION_LIFETIME`, `SESSION_REMEMBER_LIFETIME`, `TRUSTED_PROXIES`, `DB_PORT`, `APP_KEY`, `MAIL_MAILER` (`smtp` or `log`), `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_ENCRYPTION`, `MAIL_FROM_ADDRESS`, `MAIL_FROM_NAME`, `LOG_LEVEL` (`debug`, `info`, `warn` or `error`; default `info`), `BROADCAST_RETENTION` (default `1h`), `BROADCAST_HEARTBEAT` (default `20s`).
+
+## Live notifications
+
+Sign in and open the dashboard: "Send test notification" dispatches a `NotificationSent` event, and the notification appears in the list over a server-sent events stream (`/broadcast`) without a reload. Open the dashboard in two tabs to watch both update. See `AGENTS.md` for events, listeners and channels.

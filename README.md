@@ -59,6 +59,7 @@ shop/
 ├── database/
 │   ├── migrations/         # Goose SQL migrations (users, sessions); migrate also applies River's schema
 │   ├── seeders/  factories/
+├── events/  routes/channels.go  # events, listeners and broadcast channels
 ├── jobs/                   # River jobs and the periodic schedule (inspire)
 ├── commands/               # serve, migrate, migrate:fresh, make:migration, db:seed,
 │                           # queue:work, route:list, inspire, list
@@ -70,6 +71,8 @@ shop/
 ├── deploy/README.md  deploy/certs/           # --deploy hetzner
 └── AGENTS.md  README.md
 ```
+
+The dashboard has a live notifications demo: a button dispatches a broadcast event and the notification appears in every open tab over SSE (htmx-ext-sse), with replay after a reconnect.
 
 Postgres 18 runs in compose on `127.0.0.1:${DB_PORT:-54329}`, database `app`.
 
@@ -91,7 +94,7 @@ Tests use a real database: `go test -p 1 ./...` against `TEST_DATABASE_URL` (def
 ## Roadmap
 
 1. **Phase 1 (this release):** `goknox new` with flags, the templ reference app, Dockerfile, compose, the Caddy overlay and the Hetzner deploy guide.
-2. **Phase 2:** auth, events and listeners, broadcasting (SSE), durable workflows on DBOS, and interactive prompts when flags are missing.
+2. **Phase 2:** auth, events and listeners, broadcasting (SSE) (done), durable workflows on DBOS, and interactive prompts when flags are missing.
 3. **Phase 3:** the Inertia + React UI (`--ui inertia`).
 4. **Phase 4:** the remaining overlays: `--proxy nginx`, `--deploy k8s`, `--deploy aws` and `--deploy cloudflare`.
 

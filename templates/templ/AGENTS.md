@@ -6,15 +6,16 @@ A server-rendered app: Echo v5 routes, templ views, htmx + Alpine on the page, V
 
 - `main.go` — loads config, builds `bootstrap.Commands`, dispatches `os.Args`.
 - `bootstrap/app.go` — the HTTP server (middleware, then `routes.Web` and `routes.API`) and `Commands`, the one list of CLI commands.
-- `routes/` — every route, by hand (`web.go`, `api.go`). `/up` is the health check.
+- `routes/` — every route, by hand (`web.go`, `api.go`), and `channels.go` (broadcast channels). `/up` is the health check.
 - `handlers/<resource>/` — one package per resource.
 - `views/` — templ files (`layouts/`, `pages/`, `components/`). `*_templ.go` is generated and gitignored.
 - `resources/` — `css/app.css`, `js/app.ts`; Vite builds them into `public/build`, which is embedded in the binary and served only under `/build/`.
 - `models/`, `services/`, `config/` — models and queries, the `services.Services` container, env config.
+- `events/` — event types and `register.go`, the one list of listeners. `internal/events` is the typed dispatcher.
 - `jobs/` — River job args and workers; `jobs.All` lists every worker.
 - `commands/` — CLI commands and `commands.Schedule` (periodic jobs).
 - `database/` — `migrations/` (goose SQL), `seeders/` (`seeders.All`), `factories/`.
-- `internal/` — `web` (render, flash, session, rate limits, error handler), `auth` (login, guards, tokens), `mail` (mailers), `signed` (signed URLs), `vite` (asset tags), `quotes`.
+- `internal/` — `web` (render, flash, session, rate limits, error handler), `auth` (login, guards, tokens), `mail` (mailers), `signed` (signed URLs), `vite` (asset tags), `quotes`, `events` (dispatcher), `broadcast` (publish, hub, SSE).
 - `policies/` — authorization rules (`policies.ErrForbidden` renders as 403).
 - `views/mail/` — templ templates for outgoing mail.
 - `tests/` — helpers (`tests.New`, `tests.DB`) and `tests/feature/` HTTP tests.
@@ -40,6 +41,9 @@ Run with `go run . <command>` or `/app <command>` in the image. No argument mean
 - Rate limits (`web.Throttle`) are per instance and held in memory: they reset on restart and are not shared between replicas.
 - Emails are unique case-insensitively, through a unique index on `lower(email)`.
 - `/api` uses bearer tokens (`token:create`, `POST /api/tokens`), not sessions or CSRF. Browser routes use the session and CSRF.
+- Queued listener names become permanent River job kinds (`listener:<name>`). Renaming one strands the jobs already queued under the old name, so add a new listener and retire the old one after it drains.
+- The broadcast hub holds a direct Postgres connection with `LISTEN`; it does not work through PgBouncer transaction pooling. One hub runs per `serve` process.
+- `BROADCAST_RETENTION` (default `1h`) is how long broadcasts stay replayable; `broadcasts:prune` deletes older ones every 10 minutes. `BROADCAST_HEARTBEAT` (default `20s`) is the SSE keep-alive and also how often an open stream rechecks that the login or token is still valid. The Caddy overlay skips `encode` for the stream paths.
 - New pages' `<main>` use `w-full flex-1`: the layout body is a flex column.
 
 ## How to add things
@@ -52,6 +56,13 @@ Run with `go run . <command>` or `/app <command>` in the image. No argument mean
 - **Guarded route**: attach guards per route in `routes.Web`: `auth.RequireAuth(s.Sessions)` for signed-in users, `auth.RequireVerified()` after it for verified emails, `auth.RequireGuest()` for login-style pages. For rate limits add `web.Throttle(limit, per, key)`. In `routes.API` use `auth.RequireToken(s.DB)`.
 - **Mail**: add a templ template in `views/mail/`, then a job in `jobs/` (args plus worker, registered in `jobs.All`) that builds a `mail.Message` and calls `Deps.Mail.Send`. Handlers only enqueue the job; mail is never sent inline in a request.
 - **Policy**: add a function to `policies/` returning nil or `policies.ErrForbidden`, and call it from the handler: `if err := policies.UpdateUser(ctx, actor, target); err != nil { return err }`.
+- **Event**: add a struct to `events/events.go`. Dispatch it with `ievents.Dispatch(ctx, s.Events, e)`, or `ievents.DispatchTx(ctx, s.Events, tx, e)` inside a transaction (queued listener jobs and broadcasts then exist only if it commits; sync listeners run before commit and outside the tx).
+- **Sync listener**: in `events/register.go`, `ievents.Listen(d, func(ctx, e MyEvent) error {...})`. It runs inside `Dispatch`, in order; the first error stops the rest.
+- **Queued listener**: `ievents.ListenQueued(d, "name", func(ctx, e MyEvent) error {...})` in `events/register.go`. Names match `^[a-z0-9][a-z0-9_]*$` and are unique. The event is stored as JSON, so it must survive a round trip. Needs no entry in `jobs.All`.
+- **Broadcast event**: give the event `BroadcastOn() []string` (channels) and `BroadcastAs() (event, data string, err error)` (SSE event name and payload, usually a rendered templ fragment). Dispatching it publishes it after its listeners.
+- **Broadcast**: `s.Broadcast.To("channel", ...).Send(ctx, event, data)` publishes immediately; `SendTx(ctx, tx, event, data)` publishes through a River `broadcast` job after the transaction commits. Declare every channel in `routes/channels.go`: `c.Public("name")` or `c.Private("user.{id}", func(ctx, u, params) bool {...})`.
+- **Stream**: `GET /broadcast?channels=a,b` (1 to 20 channels) is SSE. Guests may subscribe to public channels; private ones need a login. `GET /api/broadcast` is the same handler behind a bearer token. A bad channel list or cursor is 400; a denied or unknown channel is 403. Every stream starts with `retry: 3000`.
+- **Replay**: send `Last-Event-ID` or `?last_event_id=`; if both are given the larger wins. A full page of 500 events ends with `retry: 0` and the stream closes, so the client reconnects for the next page. `event: reset` means the cursor is older than retention or ahead of the database; `resources/js/sse.ts` reloads the page on it. The dashboard seeds the cursor with `broadcast.LastID`.
 - **View**: add a `.templ` file, run `go tool templ generate`, render with `web.Render`.
 
 ## Testing
