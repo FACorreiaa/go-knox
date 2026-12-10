@@ -220,6 +220,19 @@ func TestInertiaFlash(t *testing.T) {
 	if f := c.Inertia(http.MethodGet, "/login", nil).AssertOK().InertiaPage()["flash"]; f != nil {
 		t.Fatalf("flash shown twice: %v", f)
 	}
+
+	// The same with full page loads, where the redirect is written (and the
+	// session committed) while the handler runs.
+	c.PostForm("/test/flash", url.Values{}).AssertStatus(http.StatusSeeOther)
+	c.Get("/test/bounce").AssertStatus(http.StatusFound)
+	page = c.Get("/login").AssertOK().InertiaPage()
+	flash, _ = page["flash"].(map[string]any)
+	if flash["success"] != "Welcome!" {
+		t.Fatalf("full page: page.flash = %v, want success: Welcome!", page["flash"])
+	}
+	if f := c.Get("/login").AssertOK().InertiaPage()["flash"]; f != nil {
+		t.Fatalf("full page: flash shown twice: %v", f)
+	}
 }
 
 // TestInertiaBackWithErrors checks web.Back: a 303 to the Referer, with the

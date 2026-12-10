@@ -42,12 +42,17 @@ func Inertia(i *gonertia.Inertia) echo.MiddlewareFunc {
 			defer c.SetResponse(outer)
 			i.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				c.SetRequest(r)
-				c.SetResponse(echo.NewResponse(w, c.Logger()))
+				inner := echo.NewResponse(w, c.Logger())
+				// Before the redirect reaches the real response: on a full
+				// page load that write commits the session.
+				inner.Before(func() {
+					if isRedirect(inner.Status) {
+						reflash(i, c.Request())
+					}
+				})
+				c.SetResponse(inner)
 				if err = next(c); err != nil {
 					c.Echo().HTTPErrorHandler(c, err)
-				}
-				if res, uerr := echo.UnwrapResponse(c.Response()); uerr == nil && res.Committed && isRedirect(res.Status) {
-					reflash(i, c.Request())
 				}
 			})).ServeHTTP(outer, c.Request())
 			return err
