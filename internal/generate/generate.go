@@ -24,8 +24,9 @@ func Run(opts Options) error {
 // RunArchives generates from the given template and overlay archives instead
 // of the embedded ones. It is the entry point of the internal/materialize dev
 // tool and bypasses CheckUI (see Options.devUI), so a ui overlay that the CLI
-// does not offer yet can be generated; the UI must still be a single path
-// segment. Every other option is validated as by Run.
+// does not offer yet (a new one in development, or a test fixture) can be
+// generated; the UI must still be a single path segment. Every other option
+// is validated as by Run.
 func RunArchives(opts Options, templ, overlays []byte, out io.Writer) error {
 	opts.devUI = true
 	return runFrom(opts, templ, overlays, out)

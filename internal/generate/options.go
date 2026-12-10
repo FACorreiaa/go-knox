@@ -13,11 +13,12 @@ import (
 type Options struct {
 	Dir, Module, AppName, UI, Proxy, Deploy string
 
-	// devUI skips CheckUI so that a ui overlay still gated by phase can be
-	// generated. Only RunArchives (the dev entry point used by
-	// internal/materialize) and tests set it; the CLI cannot. The UI must
-	// still be a single path segment, and the caller is responsible for the
-	// overlay existing: a ui with no entries in the archive adds nothing.
+	// devUI skips CheckUI so that a ui overlay the CLI does not offer yet (a
+	// new ui while it is being built, or a test fixture) can be generated.
+	// Only RunArchives (the dev entry point used by internal/materialize) and
+	// tests set it; the CLI cannot. The UI must still be a single path
+	// segment, and the caller is responsible for the overlay existing: a ui
+	// with no entries in the archive adds nothing.
 	devUI bool
 }
 
@@ -83,10 +84,8 @@ func DirName(dir string) (string, error) {
 // CheckUI reports why v is not a usable ui choice, or nil.
 func CheckUI(v string) error {
 	switch v {
-	case "templ":
+	case "templ", "inertia":
 		return nil
-	case "inertia":
-		return fmt.Errorf("ui %q arrives in phase 3", v)
 	default:
 		return fmt.Errorf("unknown ui %q", v)
 	}

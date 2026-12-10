@@ -9,7 +9,8 @@
     "dev:vite": "vp dev",
     "build": "vp build",
     "types:check": "tsc --noEmit",
-    "check": "vp check"
+    "check": "vp check",
+    "test": "vp test run"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4",

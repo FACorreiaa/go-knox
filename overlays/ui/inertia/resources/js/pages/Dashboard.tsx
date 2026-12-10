@@ -2,7 +2,7 @@ import { Head, useHttp, usePage } from "@inertiajs/react";
 import { useState } from "react";
 import { Button } from "../components/ui/button";
 import { useEventSource } from "../hooks/use-event-source";
-import { type Notification, prependUnique } from "../lib/notifications";
+import { type Notification, parseNotification, prependUnique } from "../lib/notifications";
 
 /** props.stream is the user's private /broadcast stream, with its cursor. */
 export default function Dashboard({ stream }: { stream?: string }) {
@@ -18,7 +18,9 @@ export default function Dashboard({ stream }: { stream?: string }) {
   };
 
   useEventSource(stream ?? null, "notification", (data) => {
-    const n = JSON.parse(data) as Notification;
+    // A malformed payload is skipped rather than breaking the list.
+    const n = parseNotification(data);
+    if (!n) return;
     // A reconnect may replay a notification already shown: prependUnique drops it.
     setItems((list) => prependUnique(list, n));
   });

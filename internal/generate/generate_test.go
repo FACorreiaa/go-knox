@@ -191,8 +191,14 @@ func TestRunIntoEmptyDirFailureLeavesItEmpty(t *testing.T) {
 // Generates from the embedded archives (so it also fails on stale archives;
 // run make pack) and checks every place the app's identity is written.
 func TestRunRealAssets(t *testing.T) {
+	for _, ui := range []string{"templ", "inertia"} {
+		t.Run(ui, func(t *testing.T) { testRunRealAssets(t, ui) })
+	}
+}
+
+func testRunRealAssets(t *testing.T, ui string) {
 	target := filepath.Join(t.TempDir(), "shop")
-	o := Options{Dir: target, Module: "example.com/shop", AppName: `My "Shop"`}
+	o := Options{Dir: target, Module: "example.com/shop", AppName: `My "Shop"`, UI: ui}
 	if err := runFrom(o, assets.Templ, assets.Overlays, &bytes.Buffer{}); err != nil {
 		t.Fatal(err)
 	}
@@ -257,6 +263,26 @@ func TestRunRealAssets(t *testing.T) {
 	for _, p := range []string{"Caddyfile", "compose.caddy.yaml", "deploy/README.md"} {
 		read(p)
 	}
+
+	// Each UI's own entry point, and none of the other's.
+	has := func(p string) bool {
+		_, err := os.Stat(filepath.Join(target, filepath.FromSlash(p)))
+		return err == nil
+	}
+	want, gone := []string{"views/pages", "resources/js/app.ts"}, []string{"views/app.html", "resources/js/app.tsx"}
+	if ui == "inertia" {
+		want, gone = gone, want
+	}
+	for _, p := range want {
+		if !has(p) {
+			t.Errorf("%s missing", p)
+		}
+	}
+	for _, p := range append(gone, ".goknox-remove") {
+		if has(p) {
+			t.Errorf("%s should not be generated", p)
+		}
+	}
 }
 
 // moveEntries rolls back what it already moved when a later rename fails.
@@ -274,8 +300,9 @@ func TestMoveEntriesRollsBack(t *testing.T) {
 	}
 }
 
-// devOpts are options for a ui overlay that CheckUI does not accept (as the
-// materialise tool uses them): the UI check is bypassed.
+// devOpts are options for a ui overlay that CheckUI does not accept, such as
+// the fixture overlay "x" (as the materialise tool uses them): the UI check is
+// bypassed.
 func devOpts(dir, ui string) Options {
 	return Options{Dir: dir, Module: "example.com/shop", UI: ui, devUI: true}
 }
@@ -409,8 +436,8 @@ func TestDevUIMustBeSegment(t *testing.T) {
 			t.Errorf("ui %q accepted", ui)
 		}
 	}
-	o := Options{Dir: filepath.Join(t.TempDir(), "shop"), UI: "inertia"}
-	if err := o.Validate(); err == nil || !strings.Contains(err.Error(), "arrives in phase 3") {
-		t.Errorf("CheckUI must still gate inertia without the bypass: %v", err)
+	o := Options{Dir: filepath.Join(t.TempDir(), "shop"), UI: "vue"}
+	if err := o.Validate(); err == nil || !strings.Contains(err.Error(), "unknown ui") {
+		t.Errorf("CheckUI must still gate an unknown ui without the bypass: %v", err)
 	}
 }

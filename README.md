@@ -1,6 +1,6 @@
 # go-knox
 
-`goknox` generates Laravel-shaped Go web apps that you own outright. `goknox new` writes a complete project: routes, handlers, models, migrations, seeders, factories, queued and scheduled jobs, sessions, flash, CSRF, tests, a Dockerfile, compose and a deploy guide. The project is plain Go that imports Echo v5, pgx v5, Goose, River and templ directly. There is no goknox runtime and no goknox import in the generated code, and nothing is wired by reflection or global registries. Every route, job, command, seeder and migration is listed by hand. You generate once and then own the code; goknox does not upgrade existing projects.
+`goknox` generates Laravel-shaped Go web apps that you own outright. `goknox new` writes a complete project: routes, handlers, models, migrations, seeders, factories, queued and scheduled jobs, sessions, flash, CSRF, tests, a Dockerfile, compose and a deploy guide. The project is plain Go that imports Echo v5, pgx v5, Goose, River and templ directly (plus gonertia for the Inertia UI). There is no goknox runtime and no goknox import in the generated code, and nothing is wired by reflection or global registries. Every route, job, command, seeder and migration is listed by hand. You generate once and then own the code; goknox does not upgrade existing projects.
 
 Design and phase plan: [docs/superpowers/specs/2026-12-04-goknox-design.md](docs/superpowers/specs/2026-12-04-goknox-design.md).
 
@@ -15,14 +15,14 @@ Needs Go 1.26 or later; generated apps need Go 1.26.10 or later. The templates a
 ## Usage
 
 ```sh
-goknox new <dir> [--module m] [--name n] [--ui templ] [--proxy caddy] [--deploy hetzner] [-y]
+goknox new <dir> [--module m] [--name n] [--ui templ|inertia] [--proxy caddy] [--deploy hetzner] [-y]
 ```
 
-| Flag | Default | Phase-1 values |
+| Flag | Default | Values |
 | --- | --- | --- |
 | `--module` | the directory name | any valid Go import path, e.g. `example.com/shop` |
 | `--name` | the directory name | free text; sets `APP_NAME` in `.env.example` (quoted as needed), the generated `README.md` title, and the `package.json` / `package-lock.json` name as an npm-safe slug (`My Shop` becomes `my-shop`). Control characters are rejected, as is any name ending in `\` and a name that contains `'` and ends with `"` (`.env` cannot hold them). |
-| `--ui` | `templ` | `templ` |
+| `--ui` | `templ` | `templ` or `inertia` (see [UIs](#uis)) |
 | `--proxy` | `caddy` | `caddy` |
 | `--deploy` | `hetzner` | `hetzner` |
 
@@ -32,13 +32,12 @@ Flags may come before or after `<dir>`. The target must not exist or must be an 
 goknox new shop --module example.com/shop
 ```
 
-### Phase-1 limits
+### Later-phase values
 
 Values planned for later phases exit non-zero with these messages:
 
 | Flag value | Message |
 | --- | --- |
-| `--ui inertia` | `ui "inertia" arrives in phase 3` |
 | `--proxy nginx` | `proxy "nginx" arrives in phase 4` |
 | `--deploy k8s` | `deploy "k8s" arrives in phase 4` |
 | `--deploy aws` | `deploy "aws" arrives in phase 4` |
@@ -72,7 +71,11 @@ shop/
 └── AGENTS.md  README.md
 ```
 
-The dashboard has a live notifications demo: a button dispatches a broadcast event and the notification appears in every open tab over SSE (htmx-ext-sse), with replay after a reconnect.
+The dashboard has a live notifications demo: a button dispatches a broadcast event and the notification appears in every open tab over SSE, with replay after a reconnect. The Templ app listens with an Alpine component, the Inertia app with a React hook (`useEventSource`).
+
+### UIs
+
+`--ui templ` (the default) renders pages on the server with templ, with htmx and Alpine in the browser; the tree above is that app. `--ui inertia` keeps the same Go side (routes, handlers, models, auth, events, broadcasting, jobs, tests) but renders every page as a React 19 component through Inertia 3 (gonertia on the server, no client-side router or JSON API): `views/pages`, `views/layouts` and `views/components` give way to `views/app.html` (the Inertia root template) and `resources/js/` (`app.tsx`, `pages/`, `layouts/`, `components/ui/`, `hooks/`), styled with Tailwind v4 and built by Vite+ with TypeScript. Mail stays templ (`views/mail`), so `go tool templ generate` is still part of the build. Its `AGENTS.md` describes pages, shared props, forms and validation errors, flash and the asset version.
 
 Postgres 18 runs in compose on `127.0.0.1:${DB_PORT:-54329}`, database `app`.
 
@@ -89,18 +92,20 @@ go run . migrate
 npm run dev                   # server, queue worker and Vite, with reload
 ```
 
+For the React UI add `--ui inertia` to `goknox new`; the steps are the same, and `npm test` runs the frontend unit tests in either app.
+
 Tests use a real database: `go test -p 1 ./...` against `TEST_DATABASE_URL` (default `postgres://postgres:postgres@localhost:54329/app_test?sslmode=disable`, created if missing). Run the whole stack in Docker with `docker compose up -d --build`. The generated `README.md`, `AGENTS.md` and `deploy/README.md` cover the rest.
 
 ## Roadmap
 
-1. **Phase 1 (this release):** `goknox new` with flags, the templ reference app, Dockerfile, compose, the Caddy overlay and the Hetzner deploy guide.
+1. **Phase 1:** `goknox new` with flags, the templ reference app, Dockerfile, compose, the Caddy overlay and the Hetzner deploy guide.
 2. **Phase 2:** auth, events and listeners, broadcasting (SSE; both done), durable workflows on DBOS, and interactive prompts when flags are missing.
-3. **Phase 3:** the Inertia + React UI (`--ui inertia`).
+3. **Phase 3 (this release):** the Inertia + React UI (`--ui inertia`).
 4. **Phase 4:** the remaining overlays: `--proxy nginx`, `--deploy k8s`, `--deploy aws` and `--deploy cloudflare`.
 
 ## Developing goknox
 
-The reference app lives in `templates/templ/` (module `app`) and the overlays in `overlays/{proxy,deploy}/<name>/`. Both are packed into `internal/assets/*.tar.gz`, which are committed and embedded. Only git-tracked files are packed (with a backstop that also drops `.env`, `.env.*` other than `.env.example`, `*.pem`, `*.key`, `.DS_Store` and build output), and `make pack` refuses to run while either tree holds untracked files that git does not ignore, so `git add` new template files first. After changing either, run `make pack` and commit the archives.
+The reference app lives in `templates/templ/` (module `app`) and the overlays in `overlays/{ui,proxy,deploy}/<name>/`. A ui overlay (`overlays/ui/inertia`) replaces files of the reference app and lists the ones it deletes in `.goknox-remove`. Both are packed into `internal/assets/*.tar.gz`, which are committed and embedded. Only git-tracked files are packed (with a backstop that also drops `.env`, `.env.*` other than `.env.example`, `*.pem`, `*.key`, `.DS_Store` and build output), and `make pack` refuses to run while either tree holds untracked files that git does not ignore, so `git add` new template files first. After changing either, run `make pack` and commit the archives.
 
 | Target | What it does |
 | --- | --- |
@@ -109,7 +114,9 @@ The reference app lives in `templates/templ/` (module `app`) and the overlays in
 | `make test` | `go test ./...` for the CLI. |
 | `make ref-test` | Runs `templ generate` and `go test -p 1 ./...` in `templates/templ`. See the database rules below. |
 | `make ref-down` | Stops the `goknox-ref` compose database, if `ref-test` started it. |
-| `make e2e` | Runs `make pack-check`, then builds goknox, runs `goknox new` into a temp dir, then templ generate, `npm install`, `vp build`, vet, build, migrate, `db:seed`, tests and `docker build`. Its Postgres runs as compose project `goknox-e2e` on port 54339 and is removed afterwards. |
+| `make inertia-ref` | Generates the reference app plus `overlays/ui/inertia` from the working tree (uncommitted edits included, no `make pack` needed) into `build/inertia`, with module and app name `app`. |
+| `make inertia-test` | `make inertia-ref`, then in `build/inertia`: `npm ci`, templ generate, vet, `go mod tidy -diff`, a check that its `go.mod` requires every module of `templates/templ/go.mod` at the same version, `go test -p 1 ./...` (same database rules as `ref-test`), `tsc --noEmit`, `npm test` and `vp build`. `INERTIA_SKIP_WEB=1` skips the frontend steps. |
+| `make e2e` | Runs `make pack-check`, then builds goknox and, for `--ui templ` and then `--ui inertia`, runs `goknox new` into a temp dir, then templ generate, `npm install`, `vp build`, vet, build, migrate, `db:seed`, tests, a served `/up` and `/login`, and `docker build`. The Inertia run also checks that no templ page views or templ imports outside `views/mail` and `internal/vite` are left. Postgres runs as compose project `goknox-e2e` on port 54339 for the Templ app and `goknox-e2e-inertia` on port 54349 for the Inertia app; both are removed afterwards. |
 
 `make ref-test` picks its database in this order:
 
@@ -118,3 +125,5 @@ The reference app lives in `templates/templ/` (module `app`) and the overlays in
 3. Otherwise it starts the template's compose `db` as project `goknox-ref` on port 54329 and waits for its healthcheck. This is what CI does.
 
 Use `REF_DB_PORT=<port>` to move steps 2 and 3 to another port.
+
+To work on the Inertia UI, edit `overlays/ui/inertia/` (or the reference app, which it builds on), then run `make inertia-ref` and work in `build/inertia` like any generated app (`npm install`, `npm run dev`), or run `make inertia-test`. `build/inertia` is disposable: every `make inertia-ref` replaces it, and edits made there are lost, so copy them back into the overlay. Then `make pack` and commit the archives, as for the reference app.

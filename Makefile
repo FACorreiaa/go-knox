@@ -57,12 +57,12 @@ inertia-ref:
 # Test the materialised Inertia app (needs Postgres, same rules as ref-test):
 # npm ci, templ generate, vet, go mod tidy -diff, the version-parity check
 # (every module templates/templ/go.mod requires is required at the same
-# version), go test, tsc --noEmit and vp build.
-# INERTIA_SKIP_WEB=1 skips the frontend steps (npm ci, tsc, vp build) for a
-# Go-only run.
+# version), go test, tsc --noEmit, the JS unit tests (npm test) and vp build.
+# INERTIA_SKIP_WEB=1 skips the frontend steps (npm ci, tsc, npm test,
+# vp build) for a Go-only run.
 inertia-test: ref-db inertia-ref
 	@if [ "$${INERTIA_SKIP_WEB:-}" = 1 ]; then \
-		echo "inertia-test: INERTIA_SKIP_WEB=1, skipping npm ci, tsc and vp build"; \
+		echo "inertia-test: INERTIA_SKIP_WEB=1, skipping npm ci, tsc, npm test and vp build"; \
 	else \
 		cd $(INERTIA_DIR) && npm ci --no-audit --no-fund; \
 	fi
@@ -71,14 +71,15 @@ inertia-test: ref-db inertia-ref
 	cd $(INERTIA_DIR) && \
 		TEST_DATABASE_URL="$${TEST_DATABASE_URL:-$(REF_TEST_DATABASE_URL)}" go test -p 1 ./...
 	@if [ "$${INERTIA_SKIP_WEB:-}" != 1 ]; then \
-		cd $(INERTIA_DIR) && npx tsc --noEmit && npx vp build; \
+		cd $(INERTIA_DIR) && npx tsc --noEmit && npm test && npx vp build; \
 	fi
 
 ref-down:
 	cd $(REF) && DB_PORT=$(REF_DB_PORT) docker compose -p goknox-ref down -v
 
-# Generate a project with the built CLI and build, migrate, seed, test and
-# docker-build it. Uses DB_PORT=54339 and compose project goknox-e2e.
-# pack-check first, so a local run never tests stale embedded archives.
+# Generate a project with the built CLI, once per UI, and build, migrate,
+# seed, test, serve and docker-build it: --ui templ as compose project
+# goknox-e2e on DB_PORT=54339, then --ui inertia as goknox-e2e-inertia on
+# 54349. pack-check first, so a local run never tests stale embedded archives.
 e2e: pack-check
 	scripts/e2e.sh

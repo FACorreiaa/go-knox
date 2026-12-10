@@ -161,13 +161,13 @@ func TestRunPromptError(t *testing.T) {
 
 func TestRunPromptedValueValidated(t *testing.T) {
 	errBuf := captureStderr(t)
-	fake := &fakePrompter{set: func(o *generate.Options) { o.UI = "inertia" }}
+	fake := &fakePrompter{set: func(o *generate.Options) { o.Proxy = "nginx" }}
 	dir := filepath.Join(t.TempDir(), "shop")
 	if code := run([]string{"new", dir}, fake, true); code != 1 {
 		t.Fatalf("exit %d, want 1", code)
 	}
-	if !strings.Contains(errBuf.String(), `ui "inertia" arrives in phase 3`) {
-		t.Fatalf("stderr %q lacks the phase-3 message", errBuf)
+	if !strings.Contains(errBuf.String(), `proxy "nginx" arrives in phase 4`) {
+		t.Fatalf("stderr %q lacks the phase-4 message", errBuf)
 	}
 }
 
