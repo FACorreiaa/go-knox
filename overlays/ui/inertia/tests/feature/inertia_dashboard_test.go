@@ -4,9 +4,13 @@ package feature_test
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"testing"
 
+	"github.com/labstack/echo/v5"
+
 	"app/handlers/dashboard"
+	"app/internal/web"
 	"app/tests"
 )
 
@@ -40,5 +44,24 @@ func TestInertiaDashboardProps(t *testing.T) {
 	user, _ := p["auth"].(map[string]any)["user"].(map[string]any)
 	if user["email"] != u.Email {
 		t.Fatalf("props.auth.user = %v", user)
+	}
+}
+
+// POST /dashboard/notify is not a page: it must not consume a flash that is
+// waiting for the next page (gonertia pops it on every request it sees).
+func TestInertiaNotifyKeepsPendingFlash(t *testing.T) {
+	c, s := inertiaClient(t)
+	// Not a page route: it leaves the flash pending.
+	c.Echo().POST("/test/flash", func(ec *echo.Context) error {
+		web.Flash(ec, s.Sessions, "success", "Welcome!")
+		return ec.NoContent(http.StatusNoContent)
+	})
+	tests.LoginAs(c, createUser(t, verified), false)
+
+	c.PostForm("/test/flash", url.Values{}).AssertStatus(http.StatusNoContent)
+	c.PostForm("/dashboard/notify", nil).AssertStatus(http.StatusNoContent)
+	page := c.Inertia(http.MethodGet, "/dashboard", nil).AssertOK().InertiaPage()
+	if flash, _ := page["flash"].(map[string]any); flash["success"] != "Welcome!" {
+		t.Fatalf("page.flash = %v, want success: Welcome!", page["flash"])
 	}
 }

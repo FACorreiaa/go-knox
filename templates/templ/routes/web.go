@@ -58,8 +58,6 @@ func Web(e *echo.Echo, s *services.Services) {
 	e.POST("/logout", authhandlers.Logout(s), page(authed)...)
 	verified := auth.RequireVerified()
 	e.GET("/dashboard", dashboard.Show(s), page(authed, verified)...)
-	e.POST("/dashboard/notify", dashboard.Notify(s), page(authed, verified,
-		web.Throttle(10, time.Minute, authhandlers.KeyUserID))...)
 
 	e.GET("/verify-email", authhandlers.ShowVerifyNotice(s), page(authed)...)
 	e.POST("/email/verification-notification", authhandlers.ResendVerification(s), page(authed,
@@ -67,6 +65,12 @@ func Web(e *echo.Echo, s *services.Services) {
 	e.GET("/verify-email/:id/:hash", authhandlers.Verify(s), page(authed)...)
 
 	// The routes below are not pages, so they never get page middleware.
+
+	// The dashboard's test notification answers 204, not a page. Page
+	// middleware may consume state meant for the next page (Inertia pops the
+	// pending flash), so it must not run here.
+	e.POST("/dashboard/notify", dashboard.Notify(s), authed, verified,
+		web.Throttle(10, time.Minute, authhandlers.KeyUserID))
 
 	// Server-sent events; guests may subscribe to public channels.
 	e.GET("/broadcast", broadcast.Stream(s))

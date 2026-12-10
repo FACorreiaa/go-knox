@@ -45,4 +45,10 @@ func TestPageMiddlewareOnlyOnPages(t *testing.T) {
 	if got := c.Get("/api/user").AssertStatus(http.StatusUnauthorized).Header.Get("X-Page"); got != "" {
 		t.Fatalf("/api/user X-Page = %q, want none", got)
 	}
+
+	// POST /dashboard/notify answers 204, not a page.
+	tests.LoginAs(c, createUser(t, verified), false)
+	if got := c.PostForm("/dashboard/notify", nil).AssertStatus(http.StatusNoContent).Header.Get("X-Page"); got != "" {
+		t.Fatalf("/dashboard/notify X-Page = %q, want none", got)
+	}
 }
