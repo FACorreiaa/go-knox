@@ -1,0 +1,29 @@
+# Paths of the Templ app the Inertia UI deletes, applied before this overlay's
+# files are copied. A file the overlay also ships (handlers, error page) is
+# deleted and then replaced.
+
+# Templ rendering and page views. views/mail stays: mails are still Templ.
+internal/web/render.go
+views/layouts
+views/pages
+views/auth
+views/components
+
+# Page handlers (the overlay ships the Inertia ones).
+handlers/auth/pages.go
+handlers/dashboard/page.go
+handlers/welcome
+
+# The Templ app's browser entry and its SSE client (React replaces them).
+resources/js/app.ts
+resources/js/sse.ts
+resources/js/sse.test.ts
+
+# Feature tests of the Templ pages: they post the Templ forms and read the
+# HTML. TODO(Task 6): Inertia versions. auth_middleware_test.go,
+# dashboard_stream_test.go and verify_test.go are replaced by copies without
+# their Templ-page tests, since other test files use their helpers.
+tests/feature/welcome_test.go
+tests/feature/login_test.go
+tests/feature/register_test.go
+tests/feature/password_reset_test.go
