@@ -116,3 +116,36 @@ func TestVerificationLinkJoinsAppURL(t *testing.T) {
 }
 
 var verificationLink = regexp.MustCompile(`https?://\S+`)
+
+// A reminder changes only the subject: the link is built the same way.
+func TestVerificationReminderSubject(t *testing.T) {
+	ctx := context.Background()
+	u, err := factories.CreateUser(ctx, tests.DB(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := &tests.FakeMailer{}
+	w, tx := verificationWorker(t, m)
+	if _, err := w.Work(ctx, t, tx, jobs.SendVerificationEmailArgs{UserID: u.ID, Reminder: true}, nil); err != nil {
+		t.Fatal(err)
+	}
+	sent := m.Sent()
+	if len(sent) != 1 {
+		t.Fatalf("sent %d messages", len(sent))
+	}
+	if got, want := sent[0].Subject, "Reminder: verify your email address"; got != want {
+		t.Fatalf("subject %q, want %q", got, want)
+	}
+	raw := verificationLink.FindString(sent[0].Text)
+	want := tests.Config().AppURL + "/verify-email/" + strconv.FormatInt(u.ID, 10) + "/" + jobs.EmailHash(u.Email) + "?"
+	if !strings.HasPrefix(raw, want) {
+		t.Fatalf("link %q, want prefix %q", raw, want)
+	}
+	link, err := url.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := signed.New(tests.Config().Key).Verify(link, time.Now()); err != nil {
+		t.Fatalf("link %q does not verify: %v", raw, err)
+	}
+}

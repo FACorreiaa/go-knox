@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v5"
 	"github.com/riverqueue/river"
@@ -24,6 +25,7 @@ import (
 	"app/bootstrap"
 	"app/config"
 	"app/services"
+	"app/workflows"
 )
 
 // AppName is the app name every test server runs with.
@@ -39,13 +41,36 @@ func Config() config.Config {
 		AppName:                 AppName,
 		AppEnv:                  "local",
 		AppURL:                  baseURL,
+		DatabaseURL:             DatabaseURL(),
 		Addr:                    ":0",
 		SessionLifetime:         2 * time.Hour,
 		SessionRememberLifetime: 720 * time.Hour,
 		BroadcastRetention:      time.Hour,
 		BroadcastHeartbeat:      20 * time.Second,
+		WorkflowVersion:         "1",
+		OnboardingReminderAfter: 72 * time.Hour,
 		Key:                     []byte("goknox-test-key-0123456789abcdef"), // 32 bytes
 	}
+}
+
+var (
+	wfOnce   sync.Once
+	wfClient dbos.Client
+	wfErr    error
+)
+
+// workflowsClient returns the process-wide workflows client, connecting it on
+// first use. Like the pool it lives for the whole test binary.
+func workflowsClient(t *testing.T) dbos.Client {
+	t.Helper()
+	migrated(t) // the client needs the dbos schema
+	wfOnce.Do(func() {
+		wfClient, wfErr = workflows.NewClient(context.Background(), Config(), slog.New(slog.DiscardHandler))
+	})
+	if wfErr != nil {
+		t.Fatalf("workflows client: %v", wfErr)
+	}
+	return wfClient
 }
 
 // Option adjusts the services before the server is built.
@@ -80,7 +105,8 @@ func New(t *testing.T, opts ...Option) *Client {
 	}
 	log := slog.New(slog.NewTextHandler(t.Output(), &slog.HandlerOptions{Level: slog.LevelWarn}))
 	s := services.New(Config(), pool, queue, log, services.WithSessionCleanup(0))
-	t.Cleanup(s.Close)
+	t.Cleanup(s.Close) // before anything below can t.Fatalf
+	s.Workflows = workflowsClient(t)
 	// Registered after DB(t), so the hub stops before the tables are truncated.
 	hubCtx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)

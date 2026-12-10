@@ -3,7 +3,9 @@ package database
 import (
 	"context"
 	"fmt"
+	"log/slog"
 
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
@@ -13,9 +15,10 @@ import (
 	"app/database/migrations"
 )
 
-// Migrate applies the app's goose migrations and then River's own schema.
+// Migrate applies the app's goose migrations, then River's own schema, then
+// DBOS's system schema (dbos).
 //
-// One session-level advisory lock, held on a dedicated connection, wraps both
+// One session-level advisory lock, held on a dedicated connection, wraps all
 // steps so concurrent callers (several replicas booting, parallel tests)
 // serialise instead of racing. Because that lock already covers goose, goose
 // runs without its own session locker; adding one would only double-lock.
@@ -55,12 +58,15 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) (err error) {
 	if _, err := rm.Migrate(ctx, rivermigrate.DirectionUp, nil); err != nil {
 		return fmt.Errorf("run river migrations: %w", err)
 	}
+	if err := dbos.Migrate(ctx, pool.Config().ConnString(), dbos.WithMigrateSchema("dbos"), dbos.WithMigrateLogger(slog.New(slog.DiscardHandler))); err != nil {
+		return fmt.Errorf("run dbos migrations: %w", err)
+	}
 	return nil
 }
 
-// Fresh drops the public schema, recreates it and migrates from scratch.
+// Fresh drops the public and dbos schemas, recreates public and migrates from scratch.
 func Fresh(ctx context.Context, pool *pgxpool.Pool) error {
-	if _, err := pool.Exec(ctx, `DROP SCHEMA public CASCADE; CREATE SCHEMA public`); err != nil {
+	if _, err := pool.Exec(ctx, `DROP SCHEMA public CASCADE; DROP SCHEMA IF EXISTS dbos CASCADE; CREATE SCHEMA public`); err != nil {
 		return fmt.Errorf("reset schema: %w", err)
 	}
 	return Migrate(ctx, pool)

@@ -4,8 +4,8 @@ import (
 	"context"
 
 	ievents "app/internal/events"
-	"app/jobs"
 	"app/services"
+	"app/workflows"
 )
 
 // Register is the one list of every listener, wired by hand.
@@ -14,8 +14,8 @@ func Register(d *ievents.Dispatcher, s *services.Services) {
 		s.Log.InfoContext(ctx, "user registered", "user_id", e.UserID)
 		return nil
 	})
-	ievents.ListenQueued(d, "send_verification_email", func(ctx context.Context, e UserRegistered) error {
-		_, err := s.Queue.Insert(ctx, jobs.SendVerificationEmailArgs{UserID: e.UserID}, nil)
-		return err
+	// The onboarding workflow sends the verification mail, then a reminder.
+	ievents.ListenQueued(d, "start_onboarding", func(_ context.Context, e UserRegistered) error {
+		return workflows.StartOnboarding(s.Workflows, s.Config.WorkflowVersion, e.UserID)
 	})
 }

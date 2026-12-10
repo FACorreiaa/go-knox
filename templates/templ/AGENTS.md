@@ -13,6 +13,7 @@ A server-rendered app: Echo v5 routes, templ views, htmx + Alpine on the page, V
 - `models/`, `services/`, `config/` — models and queries, the `services.Services` container, env config.
 - `events/` — event types and `register.go`, the one list of listeners. `internal/events` is the typed dispatcher.
 - `jobs/` — River job args and workers; `jobs.All` lists every worker.
+- `workflows/` — DBOS workflows; `register.go` is the one list; names in `names.go`.
 - `commands/` — CLI commands and `commands.Schedule` (periodic jobs).
 - `database/` — `migrations/` (goose SQL), `seeders/` (`seeders.All`), `factories/`.
 - `internal/` — `web` (render, flash, session, rate limits, error handler), `auth` (login, guards, tokens), `mail` (mailers), `signed` (signed URLs), `vite` (asset tags), `quotes`, `events` (dispatcher), `broadcast` (publish, hub, SSE).
@@ -45,6 +46,10 @@ Run with `go run . <command>` or `/app <command>` in the image. No argument mean
 - The broadcast hub holds a direct Postgres connection with `LISTEN`; it does not work through PgBouncer transaction pooling. One hub runs per `serve` process.
 - `BROADCAST_RETENTION` (default `1h`) is how long broadcasts stay replayable; `broadcasts:prune` deletes older ones every 10 minutes. `BROADCAST_HEARTBEAT` (default `20s`) is the SSE keep-alive and also how often an open stream rechecks that the login or token is still valid. Both must be positive; `config.Load` rejects anything else. The Caddy overlay skips `encode` for the stream paths.
 - New pages' `<main>` use `w-full flex-1`: the layout body is a flex column.
+- **River vs DBOS.** River is for single jobs, the schedule, and sending (mail, broadcasts). DBOS is for multi-step flows with waits that must survive crashes. A workflow step that sends something inserts a River job.
+- **Workflow versions.** Changing the steps of a workflow with runs in flight means bumping `WORKFLOW_VERSION`. Old-version runs are then left behind: listed via DBOS, not resumed. That includes runs still ENQUEUED and not yet started, e.g. an onboarding queued just before the deploy, whose user gets no mail; the resend-verification button covers it.
+- Only one `queue:work` runs DBOS (executor ID `worker`); it resumes that executor's pending workflows on start. `serve` only holds a client that enqueues. Each opens its own DBOS pool (up to 20 connections unless the URL sets `pool_max_conns`), separate from the app pool, because DBOS holds a `LISTEN` connection that would otherwise pin one of the app's. `DBOS__APPVERSION` and `DBOS__VMID` override the version and executor ID; do not set them.
+- Registering starts the `onboarding` workflow (the `start_onboarding` listener): it sends the verification mail, waits `ONBOARDING_REMINDER_AFTER`, then reminds an unverified user. Each step retries a failed insert 5 times with backoff (1s to 16s) before the run ends in ERROR, and inserts its job unique by args, so a step run again after its insert committed (a retry, or a crash before DBOS recorded the step) queues no second mail while the first job is still in `river_job` (not cancelled or discarded; completed jobs are kept 24h).
 
 ## How to add things
 
@@ -63,13 +68,15 @@ Run with `go run . <command>` or `/app <command>` in the image. No argument mean
 - **Broadcast**: `s.Broadcast.To("channel", ...).Send(ctx, event, data)` publishes immediately; `SendTx(ctx, tx, event, data)` publishes through a River `broadcast` job after the transaction commits. Declare every channel in `routes/channels.go`: `c.Public("name")` or `c.Private("user.{id}", func(ctx, u, params) bool {...})`.
 - **Stream**: `GET /broadcast?channels=a,b` (1 to 20 channels) is SSE. Guests may subscribe to public channels; private ones need a login. `GET /api/broadcast` is the same handler behind a bearer token. A bad channel list or cursor is 400; a denied or unknown channel is 403. Every stream starts with `retry: 3000`. A stream whose client falls 64 messages behind on its channels (a burst) is closed rather than slowing the others; the client reconnects with its cursor and replays what it missed, so nothing is lost.
 - **Replay**: send `Last-Event-ID` or `?last_event_id=`; if both are given the larger wins. A full page of 500 events ends with `retry: 0` and the stream closes, so the client reconnects for the next page. `event: reset` means messages after the cursor on one of the requested channels were pruned (`broadcasts:prune` keeps a per-channel watermark in `broadcast_prunes`), or the cursor is ahead of the database; `resources/js/sse.ts` reloads the page on it. Pruning other channels never resets a cursor, so an idle tab on a quiet channel keeps replaying. The dashboard seeds the cursor with `broadcast.LastID`.
+- **Workflow**: write a `dbos.Workflow[P, R]` in `workflows/`, add its name to `names.go`, and register it in `workflows.Register` (`register.go`). Start it with `dbos.Enqueue` through `s.Workflows`, by name, on `workflows.Queue` (see `workflows.StartOnboarding`). Steps are `dbos.RunAsStep`; waits are `dbos.Sleep`. A sleeping workflow occupies a queue worker slot for its whole sleep, so do not put a concurrency limit (`dbos.WithWorkerConcurrency`, `WithGlobalConcurrency`) on a queue that runs long-sleeping workflows: runs past the limit stay ENQUEUED until a sleeper finishes. Workflow names, like listener names, are stored with every run, so a rename strands runs in flight.
 - **View**: add a `.templ` file, run `go tool templ generate`, render with `web.Render`.
 
 ## Testing
 
-- DB tests use `tests.DB(t)` (pool on `TEST_DATABASE_URL`, default `postgres://postgres:postgres@localhost:54329/app_test?sslmode=disable`; after each test every table except `goose_db_version` and `river_migration` is truncated) and HTTP tests use `tests.New(t)` (see `tests/feature`).
+- DB tests use `tests.DB(t)` (pool on `TEST_DATABASE_URL`, default `postgres://postgres:postgres@localhost:54329/app_test?sslmode=disable`; after each test every table except `goose_db_version` and `river_migration` is truncated, and so is every table in schema `dbos` except `dbos_migrations`) and HTTP tests use `tests.New(t)` (see `tests/feature`).
 - Run `go test -p 1 ./...` so packages do not share the test database concurrently.
 - Never call `t.Parallel()` in a test that touches the database.
 - Never hard-code IDs; create rows with `database/factories` and use the returned values.
 - Tests that use `tests.DB` or `tests.New` live in an external `_test` package (`models_test`, `jobs_test`, ...), because `tests` imports `database` and `bootstrap`.
+- `tests.New` sets `s.Workflows` to a client, so workflows are enqueued but not run. `c.StartWorkflows()` runs a worker for the test; `tests.WaitWorkflow[R](t, id)` waits for a result. Call `tests.DB(t)` before `StartWorkflows`: a truncation registered after it runs before the worker stops.
 - Never point tests at a real service or key; use stub servers.

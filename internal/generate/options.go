@@ -18,13 +18,9 @@ func (o *Options) Validate() error {
 	if o.Dir == "" {
 		return fmt.Errorf("target directory required")
 	}
-	base := filepath.Base(filepath.Clean(o.Dir))
-	if base == "." || base == string(filepath.Separator) {
-		abs, err := filepath.Abs(o.Dir)
-		if err != nil {
-			return fmt.Errorf("resolve target directory: %w", err)
-		}
-		base = filepath.Base(abs)
+	base, err := DirName(o.Dir)
+	if err != nil {
+		return err
 	}
 	if o.Module == "" {
 		o.Module = base
@@ -42,33 +38,76 @@ func (o *Options) Validate() error {
 		o.Deploy = "hetzner"
 	}
 
-	switch o.UI {
-	case "templ":
-	case "inertia":
-		return fmt.Errorf("ui %q arrives in phase 3", o.UI)
-	default:
-		return fmt.Errorf("unknown ui %q", o.UI)
+	if err := CheckUI(o.UI); err != nil {
+		return err
 	}
-	switch o.Proxy {
-	case "caddy":
-	case "nginx":
-		return fmt.Errorf("proxy %q arrives in phase 4", o.Proxy)
-	default:
-		return fmt.Errorf("unknown proxy %q", o.Proxy)
+	if err := CheckProxy(o.Proxy); err != nil {
+		return err
 	}
-	switch o.Deploy {
-	case "hetzner":
-	case "k8s", "aws", "cloudflare":
-		return fmt.Errorf("deploy %q arrives in phase 4", o.Deploy)
-	default:
-		return fmt.Errorf("unknown deploy %q", o.Deploy)
+	if err := CheckDeploy(o.Deploy); err != nil {
+		return err
 	}
+	if err := CheckModule(o.Module); err != nil {
+		return err
+	}
+	return CheckAppName(o.AppName)
+}
 
-	if err := module.CheckImportPath(o.Module); err != nil {
-		return fmt.Errorf("invalid module path %q: %w", o.Module, err)
+// DirName returns the name Validate uses as the default module path and app
+// name for dir: its last element, resolved against the working directory
+// when dir is "." or the root.
+func DirName(dir string) (string, error) {
+	base := filepath.Base(filepath.Clean(dir))
+	if base == "." || base == string(filepath.Separator) {
+		abs, err := filepath.Abs(dir)
+		if err != nil {
+			return "", fmt.Errorf("resolve target directory: %w", err)
+		}
+		base = filepath.Base(abs)
 	}
-	if err := checkAppName(o.AppName); err != nil {
-		return fmt.Errorf("invalid app name %q: %w", o.AppName, err)
+	return base, nil
+}
+
+// CheckUI reports why v is not a usable ui choice, or nil.
+func CheckUI(v string) error {
+	switch v {
+	case "templ":
+		return nil
+	case "inertia":
+		return fmt.Errorf("ui %q arrives in phase 3", v)
+	default:
+		return fmt.Errorf("unknown ui %q", v)
+	}
+}
+
+// CheckProxy reports why v is not a usable proxy choice, or nil.
+func CheckProxy(v string) error {
+	switch v {
+	case "caddy":
+		return nil
+	case "nginx":
+		return fmt.Errorf("proxy %q arrives in phase 4", v)
+	default:
+		return fmt.Errorf("unknown proxy %q", v)
+	}
+}
+
+// CheckDeploy reports why v is not a usable deploy choice, or nil.
+func CheckDeploy(v string) error {
+	switch v {
+	case "hetzner":
+		return nil
+	case "k8s", "aws", "cloudflare":
+		return fmt.Errorf("deploy %q arrives in phase 4", v)
+	default:
+		return fmt.Errorf("unknown deploy %q", v)
+	}
+}
+
+// CheckModule reports why m is not a valid module path, or nil.
+func CheckModule(m string) error {
+	if err := module.CheckImportPath(m); err != nil {
+		return fmt.Errorf("invalid module path %q: %w", m, err)
 	}
 	return nil
 }

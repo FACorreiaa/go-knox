@@ -15,6 +15,7 @@ import (
 	"github.com/alexedwards/scs/pgxstore"
 	"github.com/alexedwards/scs/v2"
 	"github.com/alexedwards/scs/v2/memstore"
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
@@ -40,6 +41,7 @@ type Services struct {
 	Broadcast *broadcast.Broadcaster
 	Channels  *broadcast.Channels
 	Hub       *broadcast.Hub // nil until StartHub
+	Workflows dbos.Client    // enqueues and inspects workflows; nil when none was set (route:list)
 
 	closers []func()
 	stopHub func()

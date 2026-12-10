@@ -22,12 +22,12 @@ import (
 
 var verifyLink = regexp.MustCompile(`https?://[^\s"<]+/verify-email/[^\s"<]+`)
 
-// registerAndLink registers Ada, drains the queue and returns the path and
-// query of the link in the mail.
+// registerAndLink registers Ada, runs the jobs and the onboarding workflow
+// until the verification mail is sent, and returns the path and query of the
+// link in the mail.
 func registerAndLink(t *testing.T, c *tests.Client) string {
 	t.Helper()
-	assertRedirect(t, c.PostForm("/register", validRegister()), "/dashboard")
-	c.DrainJobs()
+	registerAndDrain(t, c)
 	sent := c.Mail().Sent()
 	if len(sent) != 1 {
 		t.Fatalf("sent %d messages, want 1", len(sent))
@@ -45,8 +45,7 @@ func registerAndLink(t *testing.T, c *tests.Client) string {
 
 func TestRegisterSendsVerificationMail(t *testing.T) {
 	c := tests.New(t)
-	assertRedirect(t, c.PostForm("/register", validRegister()), "/dashboard")
-	c.DrainJobs()
+	registerAndDrain(t, c)
 	sent := c.Mail().Sent()
 	if len(sent) != 1 {
 		t.Fatalf("sent %d messages, want 1", len(sent))
@@ -64,9 +63,10 @@ func TestRegisterSendsVerificationMail(t *testing.T) {
 
 func TestVerifyLinkMarksVerified(t *testing.T) {
 	c := tests.New(t)
+	db := tests.DB(t) // before registerAndLink; see registerAndDrain
 	link := registerAndLink(t, c)
 	assertRedirect(t, c.Get(link), "/dashboard")
-	u, err := models.FindUserByEmail(context.Background(), tests.DB(t), "ada@example.com")
+	u, err := models.FindUserByEmail(context.Background(), db, "ada@example.com")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,12 +80,13 @@ func TestVerifyLinkMarksVerified(t *testing.T) {
 
 func TestVerifyLinkSurvivesLoginDetour(t *testing.T) {
 	c := tests.New(t)
+	db := tests.DB(t) // before registerAndLink; see registerAndDrain
 	link := registerAndLink(t, c)
 	assertRedirect(t, c.PostForm("/logout", url.Values{}), "/")
 	assertRedirect(t, c.Get(link), "/login")
 	assertRedirect(t, c.PostForm("/login", loginForm("ada@example.com", "correct horse")), link)
 	assertRedirect(t, c.Get(link), "/dashboard")
-	u, err := models.FindUserByEmail(context.Background(), tests.DB(t), "ada@example.com")
+	u, err := models.FindUserByEmail(context.Background(), db, "ada@example.com")
 	if err != nil {
 		t.Fatal(err)
 	}

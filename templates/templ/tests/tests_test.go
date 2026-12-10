@@ -56,6 +56,32 @@ func TestDBTruncatesEveryTable(t *testing.T) {
 	}
 }
 
+// DBOS's system tables are emptied too, but its migration bookkeeping stays.
+func TestTruncateClearsDBOS(t *testing.T) {
+	ctx := context.Background()
+	pool := tests.DB(t)
+
+	t.Run("writes", func(t *testing.T) {
+		if _, err := tests.DB(t).Exec(ctx, `INSERT INTO dbos.workflow_status (workflow_uuid, status, name) VALUES ('truncate-probe', 'SUCCESS', 'probe')`); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	var n int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM dbos.workflow_status`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Fatalf("dbos.workflow_status has %d rows after the test, want 0", n)
+	}
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM dbos.dbos_migrations`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n == 0 {
+		t.Error("dbos.dbos_migrations was truncated")
+	}
+}
+
 func TestDrainJobsRunsInsertedJobs(t *testing.T) {
 	ctx := context.Background()
 	c := tests.New(t)
