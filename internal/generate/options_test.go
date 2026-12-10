@@ -1,6 +1,7 @@
 package generate
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -85,5 +86,35 @@ func TestFieldChecks(t *testing.T) {
 				t.Fatalf("got %q, want %q", err, tc.wantErr)
 			}
 		})
+	}
+}
+
+func TestDirName(t *testing.T) {
+	wd, err := filepath.Abs(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct{ dir, want string }{
+		{"shop", "shop"},
+		{"/tmp/goknox-smoke", "goknox-smoke"},
+		{"apps/shop/", "shop"},
+		{".", filepath.Base(wd)},
+	}
+	for _, tc := range tests {
+		got, err := DirName(tc.dir)
+		if err != nil {
+			t.Fatalf("DirName(%q): %v", tc.dir, err)
+		}
+		if got != tc.want {
+			t.Fatalf("DirName(%q) = %q, want %q", tc.dir, got, tc.want)
+		}
+		// Validate must derive its defaults the same way.
+		o := Options{Dir: tc.dir}
+		if err := o.Validate(); err != nil {
+			t.Fatalf("Validate(%q): %v", tc.dir, err)
+		}
+		if o.Module != got || o.AppName != got {
+			t.Fatalf("Validate(%q) derived module %q, name %q; DirName says %q", tc.dir, o.Module, o.AppName, got)
+		}
 	}
 }

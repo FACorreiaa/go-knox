@@ -1,0 +1,182 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/FACorreiaa/go-knox/internal/generate"
+)
+
+type fakePrompter struct {
+	set     func(*generate.Options)
+	err     error
+	called  bool
+	missing []string
+}
+
+func (f *fakePrompter) Prompt(opts *generate.Options, missing []string) error {
+	f.called = true
+	f.missing = missing
+	if f.set != nil {
+		f.set(opts)
+	}
+	return f.err
+}
+
+// captureStderr swaps the package stderr for a buffer for the test's duration.
+func captureStderr(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	old := stderr
+	stderr = &buf
+	t.Cleanup(func() { stderr = old })
+	return &buf
+}
+
+func TestRunNoTTYUnchanged(t *testing.T) {
+	errBuf := captureStderr(t)
+	fake := &fakePrompter{}
+	if code := run([]string{"new"}, fake, false); code != 1 {
+		t.Fatalf("no dir: exit %d, want 1", code)
+	}
+	if !strings.Contains(errBuf.String(), "target directory required") {
+		t.Fatalf("stderr %q lacks %q", errBuf, "target directory required")
+	}
+	if fake.called {
+		t.Fatal("prompter called without a tty")
+	}
+
+	dir := filepath.Join(t.TempDir(), "shop")
+	if code := run([]string{"new", dir}, fake, false); code != 0 {
+		t.Fatalf("exit %d, want 0; stderr: %s", code, errBuf)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "go.mod")); err != nil {
+		t.Fatal(err)
+	}
+	if fake.called {
+		t.Fatal("prompter called without a tty")
+	}
+}
+
+func TestRunYesSkipsPrompts(t *testing.T) {
+	errBuf := captureStderr(t)
+	for _, flag := range []string{"-y", "--yes"} {
+		t.Run(flag, func(t *testing.T) {
+			fake := &fakePrompter{}
+			dir := filepath.Join(t.TempDir(), "shop")
+			if code := run([]string{"new", dir, flag}, fake, true); code != 0 {
+				t.Fatalf("exit %d, want 0; stderr: %s", code, errBuf)
+			}
+			if fake.called {
+				t.Fatal("prompter called despite " + flag)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "go.mod")); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestRunPromptsOnlyMissing(t *testing.T) {
+	errBuf := captureStderr(t)
+	fake := &fakePrompter{set: func(o *generate.Options) { o.Module = "example.com/shop" }}
+	dir := filepath.Join(t.TempDir(), "shop")
+	if code := run([]string{"new", dir, "--ui", "templ"}, fake, true); code != 0 {
+		t.Fatalf("exit %d, want 0; stderr: %s", code, errBuf)
+	}
+	if want := []string{"module", "name", "proxy", "deploy"}; !reflect.DeepEqual(fake.missing, want) {
+		t.Fatalf("missing = %q, want %q", fake.missing, want)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(string(b), "module example.com/shop") {
+		t.Fatalf("go.mod starts %q", strings.SplitN(string(b), "\n", 2)[0])
+	}
+}
+
+func TestRunMissingDirListedFirst(t *testing.T) {
+	errBuf := captureStderr(t)
+	dir := filepath.Join(t.TempDir(), "shop")
+	fake := &fakePrompter{set: func(o *generate.Options) { o.Dir = dir }}
+	if code := run([]string{"new", "--module", "example.com/shop"}, fake, true); code != 0 {
+		t.Fatalf("exit %d, want 0; stderr: %s", code, errBuf)
+	}
+	if want := []string{"dir", "name", "ui", "proxy", "deploy"}; !reflect.DeepEqual(fake.missing, want) {
+		t.Fatalf("missing = %q, want %q", fake.missing, want)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "go.mod")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRunNothingMissingNoPrompt(t *testing.T) {
+	errBuf := captureStderr(t)
+	fake := &fakePrompter{}
+	dir := filepath.Join(t.TempDir(), "shop")
+	args := []string{"new", dir, "--module", "example.com/shop", "--name", "Shop", "--ui", "templ", "--proxy", "caddy", "--deploy", "hetzner"}
+	if code := run(args, fake, true); code != 0 {
+		t.Fatalf("exit %d, want 0; stderr: %s", code, errBuf)
+	}
+	if fake.called {
+		t.Fatal("prompter called with nothing missing")
+	}
+}
+
+func TestRunPromptAborted(t *testing.T) {
+	errBuf := captureStderr(t)
+	fake := &fakePrompter{err: errAborted}
+	dir := filepath.Join(t.TempDir(), "shop")
+	if code := run([]string{"new", dir}, fake, true); code != 1 {
+		t.Fatalf("exit %d, want 1", code)
+	}
+	if got := errBuf.String(); got != "goknox: aborted\n" {
+		t.Fatalf("stderr %q, want %q", got, "goknox: aborted\n")
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if len(entries) > 0 {
+		t.Fatalf("%s has %d entries after abort", dir, len(entries))
+	}
+}
+
+func TestRunPromptError(t *testing.T) {
+	errBuf := captureStderr(t)
+	fake := &fakePrompter{err: os.ErrClosed}
+	dir := filepath.Join(t.TempDir(), "shop")
+	if code := run([]string{"new", dir}, fake, true); code != 1 {
+		t.Fatalf("exit %d, want 1", code)
+	}
+	if want := "goknox: " + os.ErrClosed.Error() + "\n"; errBuf.String() != want {
+		t.Fatalf("stderr %q, want %q", errBuf, want)
+	}
+}
+
+func TestRunPromptedValueValidated(t *testing.T) {
+	errBuf := captureStderr(t)
+	fake := &fakePrompter{set: func(o *generate.Options) { o.UI = "inertia" }}
+	dir := filepath.Join(t.TempDir(), "shop")
+	if code := run([]string{"new", dir}, fake, true); code != 1 {
+		t.Fatalf("exit %d, want 1", code)
+	}
+	if !strings.Contains(errBuf.String(), `ui "inertia" arrives in phase 3`) {
+		t.Fatalf("stderr %q lacks the phase-3 message", errBuf)
+	}
+}
+
+func TestUsageMentionsYes(t *testing.T) {
+	errBuf := captureStderr(t)
+	if code := run([]string{"--help"}, &fakePrompter{}, true); code != 2 {
+		t.Fatalf("exit %d, want 2", code)
+	}
+	if !strings.Contains(errBuf.String(), "[--deploy hetzner] [-y]") {
+		t.Fatalf("usage %q lacks [-y]", errBuf)
+	}
+}

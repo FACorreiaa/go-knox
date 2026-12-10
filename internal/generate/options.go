@@ -18,13 +18,9 @@ func (o *Options) Validate() error {
 	if o.Dir == "" {
 		return fmt.Errorf("target directory required")
 	}
-	base := filepath.Base(filepath.Clean(o.Dir))
-	if base == "." || base == string(filepath.Separator) {
-		abs, err := filepath.Abs(o.Dir)
-		if err != nil {
-			return fmt.Errorf("resolve target directory: %w", err)
-		}
-		base = filepath.Base(abs)
+	base, err := DirName(o.Dir)
+	if err != nil {
+		return err
 	}
 	if o.Module == "" {
 		o.Module = base
@@ -55,6 +51,21 @@ func (o *Options) Validate() error {
 		return err
 	}
 	return CheckAppName(o.AppName)
+}
+
+// DirName returns the name Validate uses as the default module path and app
+// name for dir: its last element, resolved against the working directory
+// when dir is "." or the root.
+func DirName(dir string) (string, error) {
+	base := filepath.Base(filepath.Clean(dir))
+	if base == "." || base == string(filepath.Separator) {
+		abs, err := filepath.Abs(dir)
+		if err != nil {
+			return "", fmt.Errorf("resolve target directory: %w", err)
+		}
+		base = filepath.Base(abs)
+	}
+	return base, nil
 }
 
 // CheckUI reports why v is not a usable ui choice, or nil.

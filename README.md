@@ -15,7 +15,7 @@ Needs Go 1.26 or later; generated apps need Go 1.26.10 or later. The templates a
 ## Usage
 
 ```sh
-goknox new <dir> [--module m] [--name n] [--ui templ] [--proxy caddy] [--deploy hetzner]
+goknox new <dir> [--module m] [--name n] [--ui templ] [--proxy caddy] [--deploy hetzner] [-y]
 ```
 
 | Flag | Default | Phase-1 values |
@@ -44,7 +44,7 @@ Values planned for later phases exit non-zero with these messages:
 | `--deploy aws` | `deploy "aws" arrives in phase 4` |
 | `--deploy cloudflare` | `deploy "cloudflare" arrives in phase 4` |
 
-Phase 1 has no interactive prompts; missing flags take their defaults.
+On a terminal, `goknox new` asks for any option you did not give: the directory first, then the module and name (pre-filled from the directory), then the UI, proxy and deploy target. It then shows a summary and asks for confirmation; declining or pressing Ctrl-C exits with `goknox: aborted` and writes nothing. The pickers list the later-phase values with their phase and reject them with the messages above. `-y`/`--yes`, or running without a terminal (piped stdin or stdout, CI), skips the prompts, and missing options take their defaults. Set `ACCESSIBLE=1` for plain-text prompts instead of the full-screen form, e.g. for screen readers.
 
 ## What you get
 
