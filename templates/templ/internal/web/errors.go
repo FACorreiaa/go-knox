@@ -1,5 +1,6 @@
-// Package web holds the HTTP glue shared by handlers: rendering, flash
-// messages and the error handler.
+// Package web holds the HTTP glue shared by handlers: sessions and flash
+// messages, rate limits, the error handler, and the UI's page responses
+// (the page renderer and the error page, which each UI provides).
 package web
 
 import (

@@ -1,5 +1,6 @@
 // inertia.go is the Inertia UI's file: it mounts gonertia on Echo and renders
 // pages. It replaces the Templ UI's render.go.
+
 package web
 
 import (
