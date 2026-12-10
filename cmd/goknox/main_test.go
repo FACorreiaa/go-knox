@@ -81,6 +81,26 @@ func TestRunYesSkipsPrompts(t *testing.T) {
 	}
 }
 
+// --ui inertia through the flag generates the Inertia app: its React entry
+// and root template, the shared SSE client, and none of the Templ views.
+func TestRunUIInertia(t *testing.T) {
+	errBuf := captureStderr(t)
+	dir := filepath.Join(t.TempDir(), "shop")
+	if code := run([]string{"new", dir, "--ui", "inertia", "-y"}, &fakePrompter{}, true); code != 0 {
+		t.Fatalf("exit %d, want 0; stderr: %s", code, errBuf)
+	}
+	for _, p := range []string{"resources/js/app.tsx", "views/app.html", "internal/web/inertia.go", "resources/js/sse.ts"} {
+		if _, err := os.Stat(filepath.Join(dir, p)); err != nil {
+			t.Errorf("missing %s: %v", p, err)
+		}
+	}
+	for _, p := range []string{"resources/js/app.ts", "internal/web/render.go", "views/pages", "resources/js/alpine"} {
+		if _, err := os.Stat(filepath.Join(dir, p)); err == nil {
+			t.Errorf("%s exists in the Inertia app", p)
+		}
+	}
+}
+
 func TestRunPromptsOnlyMissing(t *testing.T) {
 	errBuf := captureStderr(t)
 	fake := &fakePrompter{set: func(o *generate.Options) { o.Module = "example.com/shop" }}
