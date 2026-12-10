@@ -66,20 +66,34 @@ func ShowLogin(s *services.Services) echo.HandlerFunc {
 func Login(s *services.Services) echo.HandlerFunc {
 	return func(c *echo.Context) error {
 		ctx := c.Request().Context()
-		email := accounts.NormalizeEmail(c.FormValue("email"))
-		u, err := auth.Attempt(ctx, s.DB, email, c.FormValue("password"))
+		in := loginForm(c)
+		u, err := auth.Attempt(ctx, s.DB, in.Email, in.Password)
 		if errors.Is(err, auth.ErrInvalidCredentials) {
 			return web.Render(c, http.StatusUnprocessableEntity,
-				authviews.Login(web.NewPage(c, s, "Log in"), email, "These credentials do not match our records."))
+				authviews.Login(web.NewPage(c, s, "Log in"), in.Email, "These credentials do not match our records."))
 		}
 		if err != nil {
 			return err
 		}
-		remember := c.FormValue("remember") == "on"
-		if err := auth.Login(ctx, s.Sessions, u, remember, s.Config.SessionRememberLifetime); err != nil {
+		if err := auth.Login(ctx, s.Sessions, u, in.Remember, s.Config.SessionRememberLifetime); err != nil {
 			return err
 		}
 		return c.Redirect(http.StatusSeeOther, auth.Intended(ctx, s.Sessions, "/dashboard"))
+	}
+}
+
+// loginInput is the login form.
+type loginInput struct {
+	Email, Password string
+	Remember        bool
+}
+
+// loginForm reads the login form, with the email normalised.
+func loginForm(c *echo.Context) loginInput {
+	return loginInput{
+		Email:    accounts.NormalizeEmail(c.FormValue("email")),
+		Password: c.FormValue("password"),
+		Remember: c.FormValue("remember") == "on",
 	}
 }
 
