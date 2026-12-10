@@ -128,3 +128,20 @@ func TestHuhPrompterNoDir(t *testing.T) {
 		t.Fatalf("err = %v, want errAborted\n%s", err, out.String())
 	}
 }
+
+// A blank module answer means "the directory name", so it must be checked as
+// that name rather than waved through to fail after the confirm.
+func TestHuhPrompterBlankModuleChecksDirName(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "My App")
+	opts := defaults(dir)
+	out, err := runAccessible(t, &opts, []string{"module"}, "", "example.com/app", "y")
+	if err != nil {
+		t.Fatalf("prompt: %v\n%s", err, out)
+	}
+	if opts.Module != "example.com/app" {
+		t.Fatalf("module = %q", opts.Module)
+	}
+	if !strings.Contains(out, `invalid module path "My App"`) {
+		t.Errorf("blank answer not checked against the dir name:\n%s", out)
+	}
+}

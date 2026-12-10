@@ -73,13 +73,13 @@ func (h huhPrompter) prompt(opts *generate.Options, missing []string, in io.Read
 		opts.AppName = base
 	}
 
-	// A blank text answer means "the directory name", as it does for Validate;
-	// accessible mode also validates the raw line before applying the pre-fill,
-	// so Enter on a pre-filled field must pass.
+	// A blank text answer means "the directory name", as it does for Validate,
+	// so it is checked as that name. (Accessible mode validates the raw line
+	// before applying the pre-fill, so Enter there arrives here as "".)
 	orBase := func(check func(string) error) func(string) error {
 		return func(s string) error {
 			if strings.TrimSpace(s) == "" {
-				return nil
+				return check(base)
 			}
 			return check(s)
 		}
