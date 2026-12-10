@@ -49,7 +49,7 @@ Run with `go run . <command>` or `/app <command>` in the image. No argument mean
 - **River vs DBOS.** River is for single jobs, the schedule, and sending (mail, broadcasts). DBOS is for multi-step flows with waits that must survive crashes. A workflow step that sends something inserts a River job.
 - **Workflow versions.** Changing the steps of a workflow with runs in flight means bumping `WORKFLOW_VERSION`. Old-version runs are then left behind: listed via DBOS, not resumed.
 - Only one `queue:work` runs DBOS (executor ID `worker`); it resumes that executor's pending workflows on start. `serve` only holds a client that enqueues. `DBOS__APPVERSION` and `DBOS__VMID` override the version and executor ID; do not set them.
-- Registering starts the `onboarding` workflow (the `start_onboarding` listener): it sends the verification mail, waits `ONBOARDING_REMINDER_AFTER`, then reminds an unverified user. Its first step is at-least-once: a crash between the job insert and DBOS recording the step sends the mail twice.
+- Registering starts the `onboarding` workflow (the `start_onboarding` listener): it sends the verification mail, waits `ONBOARDING_REMINDER_AFTER`, then reminds an unverified user. Each step retries a failed insert 5 times with backoff (1s to 16s) before the run ends in ERROR, and inserts its job unique by args, so a step run again after its insert committed (a retry, or a crash before DBOS recorded the step) queues no second mail while the first job is still in `river_job` (not cancelled or discarded; completed jobs are kept 24h).
 
 ## How to add things
 
