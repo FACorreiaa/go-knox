@@ -1,5 +1,6 @@
-// Package dashboard serves the signed-in landing page. notify.go holds the
-// handlers every UI shares; page.go holds the one that renders the page.
+// Package dashboard serves the signed-in landing page. notify.go and
+// stream.go hold what every UI shares; page.go holds the handler that
+// renders the page.
 package dashboard
 
 import (
