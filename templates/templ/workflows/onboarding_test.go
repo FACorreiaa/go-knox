@@ -176,6 +176,39 @@ func TestStartOnboardingIsIdempotent(t *testing.T) {
 	}
 }
 
+// A sleeping workflow holds its queue slot for the whole sleep, so a worker
+// concurrency limit on the queue would leave every onboarding past the limit
+// ENQUEUED, without its first mail, until an earlier one finished sleeping.
+func TestOnboardingSleepersDoNotBlockNewOnes(t *testing.T) {
+	const users = 12 // more than any small per-worker limit
+	c, s := newClient(t, time.Hour)
+	c.StartWorkflows()
+	ids := make([]int64, users)
+	for i := range ids {
+		ids[i] = createUser(t, s, false).ID
+		startOnboarding(t, s, ids[i])
+	}
+
+	deadline := time.Now().Add(15 * time.Second)
+	for _, id := range ids {
+		for {
+			if first, _ := verificationJobs(t, s, id); first > 0 {
+				break
+			}
+			if time.Now().After(deadline) {
+				var waiting int
+				for _, id := range ids {
+					if first, _ := verificationJobs(t, s, id); first == 0 {
+						waiting++
+					}
+				}
+				t.Fatalf("%d of %d users have no verification job after 15s", waiting, users)
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+}
+
 // A workflow interrupted mid-sleep is recovered by the next worker with the
 // same executor ID and version, and resumes after its last recorded step.
 // It runs workers A and B by hand rather than through c.StartWorkflows, so
