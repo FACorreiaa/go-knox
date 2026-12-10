@@ -40,6 +40,8 @@ func fixtureRepo(t *testing.T) string {
 		"overlays/ui/x/node_modules/y/index.js":      "y\n",
 		"overlays/proxy/caddy/Caddyfile":             "caddy\n",
 		"overlays/deploy/hetzner/deploy/README.md":   "deploy\n",
+		".git/HEAD":                     "ref: refs/heads/main\n",
+		"internal/generate/generate.go": "package generate\n",
 	})
 	return root
 }
@@ -52,7 +54,8 @@ func exists(p string) bool {
 func TestMaterialize(t *testing.T) {
 	root := fixtureRepo(t)
 	out := filepath.Join(t.TempDir(), "build", "x")
-	writeFiles(t, out, map[string]string{"stale.go": "package stale\n"})
+	// A previous output: it carries the marker, so it may be replaced.
+	writeFiles(t, out, map[string]string{"stale.go": "package stale\n", marker: ""})
 
 	if err := materialize(root, "x", out); err != nil {
 		t.Fatal(err)
@@ -64,7 +67,7 @@ func TestMaterialize(t *testing.T) {
 	if !strings.Contains(string(b), `"app/services"`) {
 		t.Errorf("module app must be kept: %s", b)
 	}
-	for _, p := range []string{"go.mod", "README.md", "public/build/.gitkeep", "Caddyfile", "deploy/README.md"} {
+	for _, p := range []string{marker, "go.mod", "README.md", "public/build/.gitkeep", "Caddyfile", "deploy/README.md"} {
 		if !exists(filepath.Join(out, filepath.FromSlash(p))) {
 			t.Errorf("%s missing", p)
 		}
@@ -80,7 +83,7 @@ func TestMaterialize(t *testing.T) {
 func TestMaterializeMissingOverlay(t *testing.T) {
 	root := fixtureRepo(t)
 	out := filepath.Join(t.TempDir(), "out")
-	writeFiles(t, out, map[string]string{"keep": "k"})
+	writeFiles(t, out, map[string]string{"keep": "k", marker: ""})
 	err := materialize(root, "inertia", out)
 	if err == nil || !strings.Contains(err.Error(), "overlay "+filepath.Join(root, "overlays", "ui", "inertia")+" not found") {
 		t.Fatalf("got %v", err)
@@ -104,8 +107,14 @@ func TestMaterializeTemplNeedsNoUIOverlay(t *testing.T) {
 func TestMaterializeRefusesDangerousOut(t *testing.T) {
 	root := fixtureRepo(t)
 	t.Chdir(root)
+	outside := filepath.Join(t.TempDir(), "precious")
+	writeFiles(t, outside, map[string]string{"keep.txt": "mine\n"})
+	notDir := filepath.Join(t.TempDir(), "file")
+	writeFiles(t, filepath.Dir(notDir), map[string]string{"file": "x"})
 	for _, out := range []string{"", ".", root, filepath.Dir(root), filepath.Join(root, "overlays"),
-		filepath.Join(root, "templates", "templ", "x"), filepath.Join(root, "overlays", "ui", "x", "y")} {
+		filepath.Join(root, "templates", "templ", "x"), filepath.Join(root, "overlays", "ui", "x", "y"),
+		"templates", ".git", "internal", "internal/generate", "cmd", "build", "build/../internal",
+		outside, notDir} {
 		if err := materialize(root, "x", out); err == nil {
 			t.Errorf("out %q accepted", out)
 		}
@@ -115,7 +124,57 @@ func TestMaterializeRefusesDangerousOut(t *testing.T) {
 			t.Errorf("ui %q accepted", ui)
 		}
 	}
-	if !exists(filepath.Join(root, "overlays", "ui", "x", "web", "page.go")) {
-		t.Fatal("source tree damaged")
+	for _, p := range []string{"overlays/ui/x/web/page.go", "templates/templ/go.mod", ".git/HEAD",
+		"internal/generate/generate.go"} {
+		if !exists(filepath.Join(root, filepath.FromSlash(p))) {
+			t.Errorf("source tree damaged: %s gone", p)
+		}
+	}
+	if !exists(filepath.Join(outside, "keep.txt")) {
+		t.Error("unmarked directory outside the repo removed")
+	}
+}
+
+// make inertia-ref: build/<ui> inside the repo, fresh and then over the
+// previous output; an empty existing directory is fine too.
+func TestMaterializeIntoBuildTwice(t *testing.T) {
+	root := fixtureRepo(t)
+	t.Chdir(root)
+	for i := 0; i < 2; i++ {
+		if err := materialize(root, "x", "build/x"); err != nil {
+			t.Fatalf("run %d: %v", i+1, err)
+		}
+		if !exists(filepath.Join(root, "build", "x", marker)) || !exists(filepath.Join(root, "build", "x", "web", "page.go")) {
+			t.Fatalf("run %d: output incomplete", i+1)
+		}
+	}
+	if ents, _ := os.ReadDir(filepath.Join(root, "build")); len(ents) != 1 {
+		t.Errorf("build/ holds leftovers: %v", ents)
+	}
+	empty := filepath.Join(root, "build", "empty")
+	if err := os.Mkdir(empty, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := materialize(root, "x", empty); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A failed generation keeps the last good tree.
+func TestMaterializeFailureKeepsPreviousOutput(t *testing.T) {
+	root := fixtureRepo(t)
+	out := filepath.Join(t.TempDir(), "out")
+	if err := materialize(root, "x", out); err != nil {
+		t.Fatal(err)
+	}
+	writeFiles(t, root, map[string]string{"overlays/ui/x/.goknox-remove": "views/nope\n"})
+	if err := materialize(root, "x", out); err == nil || !strings.Contains(err.Error(), "remove views/nope: not found") {
+		t.Fatalf("got %v", err)
+	}
+	if !exists(filepath.Join(out, "web", "page.go")) || !exists(filepath.Join(out, marker)) {
+		t.Error("previous output lost")
+	}
+	if ents, _ := os.ReadDir(filepath.Dir(out)); len(ents) != 1 {
+		t.Errorf("temp dir left behind: %v", ents)
 	}
 }
