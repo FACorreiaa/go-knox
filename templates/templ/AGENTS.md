@@ -16,7 +16,7 @@ A server-rendered app: Echo v5 routes, templ views, htmx + Alpine on the page, V
 - `workflows/` — DBOS workflows; `register.go` is the one list; names in `names.go`.
 - `commands/` — CLI commands and `commands.Schedule` (periodic jobs).
 - `database/` — `migrations/` (goose SQL), `seeders/` (`seeders.All`), `factories/`.
-- `internal/` — `web` (render, flash, session, rate limits, error handler), `auth` (login, guards, tokens), `mail` (mailers), `signed` (signed URLs), `vite` (asset tags), `quotes`, `events` (dispatcher), `broadcast` (publish, hub, SSE).
+- `internal/` — `web` (render, flash, session, rate limits, error handler), `accounts` (register, password reset and their validation, shared by every UI), `auth` (login, guards, tokens), `mail` (mailers), `signed` (signed URLs), `vite` (asset tags), `quotes`, `events` (dispatcher), `broadcast` (publish, hub, SSE).
 - `policies/` — authorization rules (`policies.ErrForbidden` renders as 403).
 - `views/mail/` — templ templates for outgoing mail.
 - `tests/` — helpers (`tests.New`, `tests.DB`) and `tests/feature/` HTTP tests.

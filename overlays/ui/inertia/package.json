@@ -1,0 +1,40 @@
+{
+  "name": "app",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently --kill-others --names server,queue,vite \"npm run dev:server\" \"npm run dev:queue\" \"npm run dev:vite\"",
+    "dev:server": "go tool air",
+    "dev:queue": "go tool air -tmp_dir tmp/air-queue -build.cmd \"go build -o ./tmp/air-queue/main .\" -build.bin ./tmp/air-queue/main -build.args_bin queue:work",
+    "dev:vite": "vp dev",
+    "build": "vp build",
+    "types:check": "tsc --noEmit",
+    "check": "vp check",
+    "test": "vp test run"
+  },
+  "dependencies": {
+    "@inertiajs/core": "3.11.0",
+    "@inertiajs/react": "3.11.0",
+    "@tailwindcss/vite": "^4",
+    "clsx": "2.1.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tailwind-merge": "3.7.3",
+    "tailwindcss": "^4",
+    "typescript": "^5",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0"
+  },
+  "devDependencies": {
+    "@inertiajs/vite": "3.11.0",
+    "@types/node": "^22",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "concurrently": "^9.2.5",
+    "laravel-vite-plugin": "^3.2.1",
+    "vite-plus": "1.9.0"
+  },
+  "overrides": {
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0"
+  }
+}

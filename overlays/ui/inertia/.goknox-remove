@@ -14,14 +14,17 @@ handlers/auth/pages.go
 handlers/dashboard/page.go
 handlers/welcome
 
-# The Templ app's browser entry and its SSE client (React replaces them).
+# The Templ app's browser entry, its SSE client and its Alpine notification
+# list. React replaces them: the pure parts (openStream, prependUnique) and
+# their tests live on in resources/js/lib/.
 resources/js/app.ts
 resources/js/sse.ts
 resources/js/sse.test.ts
+resources/js/notifications.ts
+resources/js/notifications.test.ts
 
 # Tests of the Templ pages (markup, the 422 failure pages). The shared
 # feature tests stay and run unchanged.
 tests/feature/auth_page_test.go
 tests/feature/welcome_page_test.go
 tests/feature/dashboard_page_test.go
-
