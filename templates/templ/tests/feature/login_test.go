@@ -102,3 +102,29 @@ func TestLogout(t *testing.T) {
 	assertRedirect(t, c.PostForm("/logout", url.Values{}), "/")
 	assertRedirect(t, c.Get("/dashboard"), "/login")
 }
+
+// The login form is read from the body only, never from the URL query, so
+// the handler and the per-email throttle key always agree.
+func TestLoginReadsTheBodyNotTheQuery(t *testing.T) {
+	c := tests.New(t)
+	u := createUser(t, verified)
+	q := "/login?" + url.Values{"email": {u.Email}, "password": {"password"}}.Encode()
+
+	// A different email in the body wins over ?email=.
+	c.PostForm(q, loginForm("other@example.com", "bad")).AssertStatus(422).
+		AssertSee("other@example.com").AssertDontSee(u.Email)
+	// No credentials in the body: the query's are ignored.
+	c.PostForm(q, url.Values{}).AssertStatus(422)
+	// A JSON body (which the Templ form never sends) does not let the
+	// query's credentials through either, while the key reads the body.
+	if res := c.PostJSON(q, map[string]string{"email": "random@example.com"}); res.Code != 422 {
+		t.Fatalf("JSON body with credentials in the query: status %d, want 422", res.Code)
+	}
+
+	// The throttle counts the body's email, not the query's.
+	for i := 0; i < 5; i++ {
+		c.PostForm("/login?email=y@example.com", loginForm("x@example.com", "bad")).AssertStatus(422)
+	}
+	c.PostForm("/login", loginForm("x@example.com", "bad")).AssertStatus(429)
+	c.PostForm("/login", loginForm("y@example.com", "bad")).AssertStatus(422)
+}

@@ -100,3 +100,33 @@ func TestThrottleKeyIPEmailBadJSON(t *testing.T) {
 		}
 	}
 }
+
+// TestThrottleKeyIPEmailIgnoresQuery checks that the key reads the email from
+// the body only, as the auth handlers do, never from the URL query.
+func TestThrottleKeyIPEmailIgnoresQuery(t *testing.T) {
+	a := keyFor("a@x.io")
+	if got := web.KeyIPEmail(jsonCtxAt("/login?email=b@x.io", `{"email":"a@x.io"}`)); got != a {
+		t.Fatalf("JSON body with ?email=: key %q, want the body's key %q", got, a)
+	}
+
+	formAt := func(target, body string) *echo.Context {
+		req := httptest.NewRequest(http.MethodPost, target, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.RemoteAddr = "192.0.2.7:1234"
+		return echo.New().NewContext(req, httptest.NewRecorder())
+	}
+	if got := web.KeyIPEmail(formAt("/login?email=b@x.io", "email=a@x.io")); got != a {
+		t.Fatalf("form body with ?email=: key %q, want the body's key %q", got, a)
+	}
+	if got := web.KeyIPEmail(formAt("/login?email=b@x.io", "password=x")); got != keyFor("") {
+		t.Fatalf("form body without email, ?email= set: key %q, want the empty-email key", got)
+	}
+}
+
+// jsonCtxAt is jsonCtx with a request target.
+func jsonCtxAt(target, body string) *echo.Context {
+	req := httptest.NewRequest(http.MethodPost, target, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.RemoteAddr = "192.0.2.7:1234"
+	return echo.New().NewContext(req, httptest.NewRecorder())
+}

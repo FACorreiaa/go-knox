@@ -47,10 +47,10 @@ func Register(s *services.Services) echo.HandlerFunc {
 // normalised, so a re-rendered form shows what was checked.
 func registerForm(c *echo.Context) accounts.RegisterInput {
 	return accounts.RegisterInput{
-		Name:                 strings.TrimSpace(c.FormValue("name")),
-		Email:                accounts.NormalizeEmail(c.FormValue("email")),
-		Password:             c.FormValue("password"),
-		PasswordConfirmation: c.FormValue("password_confirmation"),
+		Name:                 strings.TrimSpace(bodyValue(c, "name")),
+		Email:                accounts.NormalizeEmail(bodyValue(c, "email")),
+		Password:             bodyValue(c, "password"),
+		PasswordConfirmation: bodyValue(c, "password_confirmation"),
 	}
 }
 
@@ -91,9 +91,9 @@ type loginInput struct {
 // loginForm reads the login form, with the email normalised.
 func loginForm(c *echo.Context) loginInput {
 	return loginInput{
-		Email:    accounts.NormalizeEmail(c.FormValue("email")),
-		Password: c.FormValue("password"),
-		Remember: c.FormValue("remember") == "on",
+		Email:    accounts.NormalizeEmail(bodyValue(c, "email")),
+		Password: bodyValue(c, "password"),
+		Remember: bodyValue(c, "remember") == "on",
 	}
 }
 
@@ -124,7 +124,7 @@ func ForgotPassword(s *services.Services) echo.HandlerFunc {
 
 // forgotForm reads the forgot-password form's normalised email.
 func forgotForm(c *echo.Context) string {
-	return accounts.NormalizeEmail(c.FormValue("email"))
+	return accounts.NormalizeEmail(bodyValue(c, "email"))
 }
 
 // ShowResetPassword renders the new-password form for a link from the mail.
@@ -157,10 +157,10 @@ func ResetPassword(s *services.Services) echo.HandlerFunc {
 // resetForm reads the new-password form, with the email normalised.
 func resetForm(c *echo.Context) accounts.ResetInput {
 	return accounts.ResetInput{
-		Token:                c.FormValue("token"),
-		Email:                accounts.NormalizeEmail(c.FormValue("email")),
-		Password:             c.FormValue("password"),
-		PasswordConfirmation: c.FormValue("password_confirmation"),
+		Token:                bodyValue(c, "token"),
+		Email:                accounts.NormalizeEmail(bodyValue(c, "email")),
+		Password:             bodyValue(c, "password"),
+		PasswordConfirmation: bodyValue(c, "password_confirmation"),
 	}
 }
 
@@ -173,4 +173,10 @@ func ShowVerifyNotice(s *services.Services) echo.HandlerFunc {
 		}
 		return web.Render(c, http.StatusOK, authviews.VerifyEmail(web.NewPage(c, s, "Verify email")))
 	}
+}
+
+// bodyValue returns the form field key from the request body only, never
+// from the URL query, so a handler reads the same email as web.KeyIPEmail.
+func bodyValue(c *echo.Context, key string) string {
+	return c.Request().PostFormValue(key)
 }

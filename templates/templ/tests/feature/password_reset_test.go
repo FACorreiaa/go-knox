@@ -261,3 +261,12 @@ func TestResetRevokesAPITokens(t *testing.T) {
 
 	bearer(c, tok).GetJSON("/api/user").AssertStatus(401)
 }
+
+// The forgot-password form is read from the body only: an ?email= in the URL
+// is ignored, matching the per-email throttle key.
+func TestForgotPasswordReadsTheBodyNotTheQuery(t *testing.T) {
+	c := tests.New(t)
+	u := createUser(t, verified)
+	c.PostForm("/forgot-password?email="+url.QueryEscape(u.Email), url.Values{}).
+		AssertStatus(http.StatusUnprocessableEntity)
+}
