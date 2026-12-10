@@ -105,8 +105,8 @@ func New(t *testing.T, opts ...Option) *Client {
 	}
 	log := slog.New(slog.NewTextHandler(t.Output(), &slog.HandlerOptions{Level: slog.LevelWarn}))
 	s := services.New(Config(), pool, queue, log, services.WithSessionCleanup(0))
+	t.Cleanup(s.Close) // before anything below can t.Fatalf
 	s.Workflows = workflowsClient(t)
-	t.Cleanup(s.Close)
 	// Registered after DB(t), so the hub stops before the tables are truncated.
 	hubCtx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)

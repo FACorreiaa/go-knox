@@ -107,8 +107,9 @@ func (c *Client) StartWorkflows() {
 }
 
 // WaitWorkflow polls the workflow every 20ms until it is SUCCESS, ERROR or
-// CANCELLED, and returns its status and result (zero unless SUCCESS). It
-// fails the test after 15 seconds.
+// CANCELLED, and returns its status and result (zero unless SUCCESS). On
+// ERROR or CANCELLED it logs the workflow's error, which is also in the
+// returned status. It fails the test after 15 seconds.
 func WaitWorkflow[R any](t *testing.T, id string) (dbos.WorkflowStatus, R) {
 	t.Helper()
 	var zero R
@@ -130,6 +131,7 @@ func WaitWorkflow[R any](t *testing.T, id string) (dbos.WorkflowStatus, R) {
 			}
 			return st, res
 		case dbos.WorkflowStatusError, dbos.WorkflowStatusCancelled:
+			t.Logf("WaitWorkflow %s: %s: %v", id, st.Status, st.Error)
 			return st, zero
 		}
 		if time.Now().After(deadline) {
