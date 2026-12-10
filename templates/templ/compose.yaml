@@ -62,6 +62,8 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
 
+  # Keep one replica: DBOS recovery assumes a single executor, "worker", which
+  # resumes its own pending workflows on start (multi-worker arrives in phase 4).
   worker:
     <<: *app
     command: ["queue:work"]

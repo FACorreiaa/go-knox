@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 	"github.com/riverqueue/river/rivertest"
@@ -14,6 +15,7 @@ import (
 	ievents "app/internal/events"
 	"app/models"
 	"app/tests"
+	"app/workflows"
 )
 
 func validRegister() url.Values {
@@ -102,22 +104,71 @@ func TestRegisterRateLimited(t *testing.T) {
 	c.PostForm("/register", url.Values{}).AssertStatus(429)
 }
 
-func TestRegisterQueuesVerificationListener(t *testing.T) {
-	c := tests.New(t)
+// registerAndDrain starts a workflows worker, registers Ada and runs the
+// jobs until the onboarding workflow's verification mail is sent. The
+// workflow then sleeps until the reminder; the test ends without waiting.
+//
+// Take any pool from tests.DB before calling it: a truncation registered
+// after StartWorkflows runs before the worker shuts down.
+func registerAndDrain(t *testing.T, c *tests.Client) {
+	t.Helper()
+	db := tests.DB(t)
+	c.StartWorkflows()
 	assertRedirect(t, c.PostForm("/register", validRegister()), "/dashboard")
-	u, err := models.FindUserByEmail(context.Background(), tests.DB(t), "ada@example.com")
+	c.DrainJobs() // runs start_onboarding, which enqueues the workflow
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		var n int
+		if err := db.QueryRow(context.Background(),
+			`SELECT count(*) FROM river_job WHERE kind = 'send_verification_email'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no send_verification_email job after 15s")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	c.DrainJobs()
+}
+
+func TestRegisterQueuesOnboardingListener(t *testing.T) {
+	c := tests.New(t)
+	db := tests.DB(t)
+	registerAndDrain(t, c)
+	u, err := models.FindUserByEmail(context.Background(), db, "ada@example.com")
 	if err != nil {
 		t.Fatal(err)
 	}
-	job := rivertest.RequireInserted(context.Background(), t, riverpgxv5.New(tests.DB(t)),
-		&ievents.ListenerArgs{Name: "send_verification_email"}, nil)
+	job := rivertest.RequireInserted(context.Background(), t, riverpgxv5.New(db),
+		&ievents.ListenerArgs{Name: "start_onboarding"}, nil)
 	var ev events.UserRegistered // jsonb may reformat whitespace, so decode
 	if err := json.Unmarshal(job.Args.Event, &ev); err != nil || ev.UserID != u.ID {
 		t.Fatalf("event = %s (%v), want user_id %d", job.Args.Event, err, u.ID)
 	}
-	c.DrainJobs()
 	sent := c.Mail().Sent()
 	if len(sent) != 1 || sent[0].To != "ada@example.com" {
 		t.Fatalf("sent %+v, want one verification mail to ada@example.com", sent)
+	}
+}
+
+// Without a worker the workflow is only enqueued: its row exists, by name.
+func TestRegisterStartsOnboarding(t *testing.T) {
+	c := tests.New(t)
+	assertRedirect(t, c.PostForm("/register", validRegister()), "/dashboard")
+	c.DrainJobs()
+	u, err := models.FindUserByEmail(context.Background(), tests.DB(t), "ada@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var name string
+	if err := tests.DB(t).QueryRow(context.Background(),
+		`SELECT name FROM dbos.workflow_status WHERE workflow_uuid = $1`, workflows.OnboardingID(u.ID)).Scan(&name); err != nil {
+		t.Fatalf("onboarding workflow row: %v", err)
+	}
+	if name != "onboarding" {
+		t.Fatalf("workflow name %q, want onboarding", name)
 	}
 }

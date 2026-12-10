@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 
@@ -15,9 +17,11 @@ import (
 	"app/internal/mail"
 	"app/jobs"
 	"app/services"
+	"app/workflows"
 )
 
-// Work runs the River workers and the periodic schedule until ctx is cancelled.
+// Work runs the River workers, the periodic schedule and the DBOS workflows
+// until ctx is cancelled.
 type Work struct {
 	Config config.Config
 	Log    *slog.Logger
@@ -33,7 +37,7 @@ type Work struct {
 }
 
 func (*Work) Name() string        { return "queue:work" }
-func (*Work) Description() string { return "Run the queue workers and the job schedule" }
+func (*Work) Description() string { return "Run the queue workers, the job schedule and the workflows" }
 
 func (c *Work) Run(ctx context.Context, _ []string) error {
 	if c.Boot == nil {
@@ -70,7 +74,29 @@ func (c *Work) Run(ctx context.Context, _ []string) error {
 	if err != nil {
 		return fmt.Errorf("river client: %w", err)
 	}
+	// Set before DBOS launches: workflow steps insert jobs through s.Queue,
+	// and Launch resumes pending workflows at once.
 	s.SetQueue(client)
+
+	w, err := workflows.NewWorker(ctx, s)
+	if err != nil {
+		return err
+	}
+	// The worker ignores ctx's cancellation (see NewWorker), so it is shut
+	// down explicitly, after River, and on every early return. Shutdown leaves
+	// running workflows PENDING; the next queue:work resumes them.
+	stopWorkflows := sync.OnceFunc(func() {
+		if err := dbos.Shutdown(w, 10*time.Second); err != nil {
+			s.Log.Warn("queue:work: workflows did not stop in time", "error", err)
+		}
+	})
+	defer stopWorkflows()
+	s.Workflows = w
+	// Launch before River starts: queued listeners enqueue through s.Workflows.
+	if err := dbos.Launch(w); err != nil {
+		return fmt.Errorf("start workflows: %w", err)
+	}
+
 	// Start gets a context that ignores ctx's cancellation: cancelling the
 	// context given to Start is an abrupt shutdown in River, which would cancel
 	// in-flight jobs and leave Stop nothing to drain.
@@ -93,6 +119,7 @@ func (c *Work) Run(ctx context.Context, _ []string) error {
 			return fmt.Errorf("stop queue: %w", err)
 		}
 	}
+	stopWorkflows()
 	c.Log.Info("queue:work stopped")
 	return nil
 }

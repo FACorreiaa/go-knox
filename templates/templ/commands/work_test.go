@@ -5,11 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 
@@ -20,6 +23,7 @@ import (
 	"app/events"
 	ievents "app/internal/events"
 	"app/tests"
+	"app/workflows"
 )
 
 type slowArgs struct{}
@@ -114,17 +118,51 @@ func TestWorkRequiresBoot(t *testing.T) {
 	}
 }
 
-// queue:work as production builds it (bootstrap.Boot, default workers and
-// schedule, the log mailer) runs a queued listener and the mail job it
-// enqueues.
-func TestWorkRunsQueuedListenerWithProductionWiring(t *testing.T) {
-	pool := tests.DB(t)
-	ctx := context.Background()
-	u, err := factories.CreateUser(ctx, pool)
-	if err != nil {
-		t.Fatal(err)
+// startWork runs cmd until the returned stop is called, which cancels its
+// context and returns Run's error. stop is also a test cleanup, registered
+// after tests.DB, so queue:work stops before the tables are truncated.
+func startWork(t *testing.T, cmd *commands.Work) (done <-chan error, stop func() error) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	ch := make(chan error, 1)
+	go func() { ch <- cmd.Run(ctx, nil) }()
+	stop = func() error {
+		cancel()
+		select {
+		case err := <-ch:
+			ch <- nil // a later stop returns at once
+			return err
+		case <-time.After(20 * time.Second):
+			return errors.New("Run did not return within 20s")
+		}
 	}
-	payload, err := json.Marshal(events.UserRegistered{UserID: u.ID})
+	t.Cleanup(func() { _ = stop() })
+	return ch, stop
+}
+
+// pollUntil checks cond every 20ms until it holds, failing the test after 15s
+// or as soon as Run returns.
+func pollUntil(t *testing.T, done <-chan error, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(15 * time.Second)
+	for !cond() {
+		select {
+		case err := <-done:
+			t.Fatalf("Run returned while waiting for %s: %v", what, err)
+		default:
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out after 15s waiting for %s", what)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// insertStartOnboarding queues the start_onboarding listener for userID, as
+// registering does.
+func insertStartOnboarding(t *testing.T, pool *pgxpool.Pool, userID int64) {
+	t.Helper()
+	payload, err := json.Marshal(events.UserRegistered{UserID: userID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,52 +170,103 @@ func TestWorkRunsQueuedListenerWithProductionWiring(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := inserter.Insert(ctx, ievents.ListenerArgs{Name: "send_verification_email", Event: payload}, nil); err != nil {
+	if _, err := inserter.Insert(context.Background(), ievents.ListenerArgs{Name: "start_onboarding", Event: payload}, nil); err != nil {
 		t.Fatal(err)
 	}
+}
 
+func workCommand(t *testing.T, reminderAfter time.Duration) *commands.Work {
 	cfg := tests.Config()
 	cfg.DatabaseURL = tests.DatabaseURL()
 	cfg.MailMailer = "log"
-	runCtx, cancel := context.WithCancel(ctx)
-	cmd := &commands.Work{
+	cfg.OnboardingReminderAfter = reminderAfter
+	return &commands.Work{
 		Config: cfg,
 		Log:    slog.New(slog.NewTextHandler(t.Output(), &slog.HandlerOptions{Level: slog.LevelWarn})),
 		Boot:   bootstrap.Boot,
 	}
-	done := make(chan error, 1)
-	go func() { done <- cmd.Run(runCtx, nil) }()
-	stop := func() error {
-		cancel()
-		select {
-		case err := <-done:
-			done <- nil // a later stop returns at once
-			return err
-		case <-time.After(20 * time.Second):
-			return errors.New("Run did not return within 20s")
-		}
-	}
-	// Registered after tests.DB, so River stops before the tables are truncated.
-	t.Cleanup(func() { _ = stop() })
+}
 
-	deadline := time.Now().Add(15 * time.Second)
-	for _, kind := range []string{"listener:send_verification_email", "send_verification_email"} {
-		for {
-			var state string
-			err := pool.QueryRow(ctx, `SELECT coalesce((SELECT state::text FROM river_job WHERE kind = $1 ORDER BY id LIMIT 1), '')`, kind).Scan(&state)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if state == "completed" {
-				break
-			}
-			if time.Now().After(deadline) {
-				t.Fatalf("job %s state %q after 15s, want completed", kind, state)
-			}
-			time.Sleep(20 * time.Millisecond)
-		}
+// queue:work as production builds it (bootstrap.Boot, default workers and
+// schedule, the log mailer, DBOS) runs the start_onboarding listener, the
+// onboarding workflow it starts, and both mail jobs the workflow enqueues.
+func TestWorkRunsQueuedListenerWithProductionWiring(t *testing.T) {
+	pool := tests.DB(t)
+	ctx := context.Background()
+	u, err := factories.CreateUser(ctx, pool)
+	if err != nil {
+		t.Fatal(err)
 	}
+	insertStartOnboarding(t, pool, u.ID)
+	done, stop := startWork(t, workCommand(t, 200*time.Millisecond))
+
+	pollUntil(t, done, "listener:start_onboarding to complete", func() bool {
+		var n int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM river_job
+			WHERE kind = 'listener:start_onboarding' AND state = 'completed'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n == 1
+	})
+	status, res := tests.WaitWorkflow[workflows.OnboardingResult](t, workflows.OnboardingID(u.ID))
+	if status.Status != dbos.WorkflowStatusSuccess || !res.Reminded {
+		t.Fatalf("status %s, result %+v; want SUCCESS, reminded", status.Status, res)
+	}
+	pollUntil(t, done, "the verification and reminder jobs to complete", func() bool {
+		var first, reminders int
+		if err := pool.QueryRow(ctx, `SELECT
+				count(*) FILTER (WHERE NOT coalesce((args->>'reminder')::boolean, false)),
+				count(*) FILTER (WHERE coalesce((args->>'reminder')::boolean, false))
+			FROM river_job WHERE kind = 'send_verification_email' AND state = 'completed'
+			  AND (args->>'user_id')::bigint = $1`, u.ID).Scan(&first, &reminders); err != nil {
+			t.Fatal(err)
+		}
+		return first == 1 && reminders == 1
+	})
 	if err := stop(); err != nil {
 		t.Fatalf("Run: %v", err)
+	}
+}
+
+// Stopping queue:work shuts DBOS down rather than cancelling its workflows:
+// one asleep mid-run stays PENDING, for the next worker to resume.
+func TestWorkStopsWorkflows(t *testing.T) {
+	pool := tests.DB(t)
+	ctx := context.Background()
+	u, err := factories.CreateUser(ctx, pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	insertStartOnboarding(t, pool, u.ID)
+	cmd := workCommand(t, time.Hour)
+	wf, err := workflows.NewClient(ctx, cmd.Config, cmd.Log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = dbos.Shutdown(wf, 5*time.Second) })
+	done, stop := startWork(t, cmd)
+
+	id := workflows.OnboardingID(u.ID)
+	pollUntil(t, done, "the onboarding workflow to sleep", func() bool {
+		steps, err := dbos.GetWorkflowSteps(wf, id)
+		if err != nil {
+			t.Fatalf("GetWorkflowSteps: %v", err)
+		}
+		return slices.ContainsFunc(steps, func(s dbos.StepInfo) bool { return s.StepName == "DBOS.sleep" })
+	})
+
+	if err := stop(); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	h, err := dbos.RetrieveWorkflow[workflows.OnboardingResult](wf, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := h.GetStatus()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Status != dbos.WorkflowStatusPending {
+		t.Fatalf("status after queue:work stopped %s, want PENDING", st.Status)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/labstack/echo/v5"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
@@ -14,6 +15,7 @@ import (
 	"app/config"
 	"app/database"
 	"app/services"
+	"app/workflows"
 )
 
 // Serve runs the HTTP server until ctx is cancelled. NewServer is
@@ -45,6 +47,20 @@ func (c *Serve) Run(ctx context.Context, _ []string) error {
 
 	s := services.New(c.Config, pool, queue, c.Log)
 	defer s.Close()
+	// A client only: workflows run in queue:work. It ignores ctx's
+	// cancellation, because DBOS uses the client as the context of every
+	// call, and requests still in flight during the graceful shutdown may
+	// enqueue; it is shut down once the server has stopped.
+	wf, err := workflows.NewClient(context.WithoutCancel(ctx), c.Config, s.Log)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err := dbos.Shutdown(wf, 5*time.Second); err != nil {
+			s.Log.Warn("serve: workflows client did not stop in time", "error", err)
+		}
+	}()
+	s.Workflows = wf
 	// ctx is the signal context: on shutdown the hub ends every open stream,
 	// so Echo's graceful shutdown does not wait on them.
 	if err := s.StartHub(ctx); err != nil {
