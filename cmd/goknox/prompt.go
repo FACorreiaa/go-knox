@@ -16,7 +16,8 @@ import (
 // huh's plain-text prompts (set from the ACCESSIBLE environment variable).
 type huhPrompter struct{ accessible bool }
 
-// Prompt implements prompter on the process's stdin and stdout.
+// Prompt implements prompter on the process's stdin, drawing on stderr (the
+// full-screen form) or stdout (accessible prompts).
 func (h huhPrompter) Prompt(opts *generate.Options, missing []string) error {
 	return h.prompt(opts, missing, nil, nil)
 }
@@ -24,7 +25,7 @@ func (h huhPrompter) Prompt(opts *generate.Options, missing []string) error {
 // prompt runs the forms on in and out; nil means huh's defaults (stdin, and
 // stdout or stderr depending on the mode).
 func (h huhPrompter) prompt(opts *generate.Options, missing []string, in io.Reader, out io.Writer) error {
-	run := func(groups ...*huh.Group) error {
+	runForm := func(groups ...*huh.Group) error {
 		f := huh.NewForm(groups...).WithAccessible(h.accessible)
 		if in != nil {
 			f = f.WithInput(in)
@@ -44,7 +45,7 @@ func (h huhPrompter) prompt(opts *generate.Options, missing []string, in io.Read
 
 	// The dir comes first, on its own, because module and name default to it.
 	if asks("dir") {
-		err := run(huh.NewGroup(huh.NewInput().
+		err := runForm(huh.NewGroup(huh.NewInput().
 			Title("Target directory").
 			Value(&opts.Dir).
 			Validate(func(s string) error {
@@ -140,7 +141,7 @@ func (h huhPrompter) prompt(opts *generate.Options, missing []string, in io.Read
 			Validate(generate.CheckDeploy))
 	}
 	if len(fields) > 0 {
-		if err := run(huh.NewGroup(fields...)); err != nil {
+		if err := runForm(huh.NewGroup(fields...)); err != nil {
 			return err
 		}
 	}
@@ -164,7 +165,7 @@ func (h huhPrompter) prompt(opts *generate.Options, missing []string, in io.Read
 		// huh's accessible confirm prints only its title.
 		group = huh.NewGroup(huh.NewNote().Description(summary), confirm)
 	}
-	if err := run(group); err != nil {
+	if err := runForm(group); err != nil {
 		return err
 	}
 	if !ok {

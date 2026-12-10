@@ -21,7 +21,7 @@ goknox new <dir> [--module m] [--name n] [--ui templ] [--proxy caddy] [--deploy 
 | Flag | Default | Phase-1 values |
 | --- | --- | --- |
 | `--module` | the directory name | any valid Go import path, e.g. `example.com/shop` |
-| `--name` | the directory name | free text; sets `APP_NAME` in `.env.example` (quoted as needed), the generated `README.md` title, and the `package.json` / `package-lock.json` name as an npm-safe slug (`My Shop` becomes `my-shop`). Control characters are rejected, as is a name that contains `'` and ends with `"` or `\` (`.env` cannot hold it). |
+| `--name` | the directory name | free text; sets `APP_NAME` in `.env.example` (quoted as needed), the generated `README.md` title, and the `package.json` / `package-lock.json` name as an npm-safe slug (`My Shop` becomes `my-shop`). Control characters are rejected, as is any name ending in `\` and a name that contains `'` and ends with `"` (`.env` cannot hold them). |
 | `--ui` | `templ` | `templ` |
 | `--proxy` | `caddy` | `caddy` |
 | `--deploy` | `hetzner` | `hetzner` |
@@ -44,7 +44,7 @@ Values planned for later phases exit non-zero with these messages:
 | `--deploy aws` | `deploy "aws" arrives in phase 4` |
 | `--deploy cloudflare` | `deploy "cloudflare" arrives in phase 4` |
 
-On a terminal, `goknox new` asks for any option you did not give: the directory first, then the module and name (pre-filled from the directory), then the UI, proxy and deploy target. It then shows a summary and asks for confirmation. Declining exits with `goknox: aborted`, and so does Ctrl-C in the full-screen form; either way nothing is written. The pickers list the later-phase values with their phase and reject them with the messages above. `-y`/`--yes`, or running without a terminal (piped stdin or stdout, CI), skips the prompts, and missing options take their defaults. Set `ACCESSIBLE=1` for plain-text prompts instead of the full-screen form, e.g. for screen readers.
+On a terminal, `goknox new` asks for any option you did not give: the directory first, then the module and name (pre-filled from the directory), then the UI, proxy and deploy target. It then shows a summary and asks for confirmation. Declining exits with `goknox: aborted`, and so does Ctrl-C in the full-screen form; either way nothing is written. The pickers list the later-phase values with their phase and reject them with the messages above. `-y`/`--yes`, or running without a terminal (stdin, stdout or stderr redirected, CI), skips the prompts, and missing options take their defaults. Set `ACCESSIBLE=1` for plain-text prompts instead of the full-screen form, e.g. for screen readers.
 
 ## What you get
 

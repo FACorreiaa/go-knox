@@ -32,7 +32,20 @@ type prompter interface {
 }
 
 func main() {
-	os.Exit(run(os.Args[1:], huhPrompter{accessible: os.Getenv("ACCESSIBLE") != ""}, term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))))
+	os.Exit(run(os.Args[1:], huhPrompter{accessible: os.Getenv("ACCESSIBLE") != ""}, isTerminal(os.Stdin, os.Stdout, os.Stderr)))
+}
+
+// isTerminal reports whether every file is a terminal. Prompts need stdin and
+// both outputs: huh's full-screen form draws on stderr, its accessible
+// prompts on stdout, so `goknox new shop 2>err.log` must not wait on a form
+// nobody sees.
+func isTerminal(files ...*os.File) bool {
+	for _, f := range files {
+		if !term.IsTerminal(int(f.Fd())) {
+			return false
+		}
+	}
+	return true
 }
 
 // run executes the CLI. p is consulted only when tty is true, -y is not set

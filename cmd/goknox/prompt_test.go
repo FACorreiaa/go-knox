@@ -49,7 +49,8 @@ func TestHuhPrompterAll(t *testing.T) {
 	for _, s := range []string{
 		"inertia (phase 3)", "nginx (phase 4)", "k8s (phase 4)", "aws (phase 4)", "cloudflare (phase 4)",
 		`ui "inertia" arrives in phase 3`,
-		"shop", // module pre-fill shown
+		"Go module path [shop]", // module pre-fill shown
+		"App name [shop]",       // name pre-fill shown
 		"Create " + dir + "?",
 		"module: shop", "name: My Shop", "ui: templ", "proxy: caddy", "deploy: hetzner",
 	} {
