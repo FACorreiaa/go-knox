@@ -25,7 +25,3 @@ tests/feature/auth_page_test.go
 tests/feature/welcome_page_test.go
 tests/feature/dashboard_page_test.go
 
-# TODO(Task 6): delete these lines. Shared, UI-neutral flows that post the
-# auth and welcome forms through the page handlers; they need the real
-# handlers, which are stubs until Task 6.
-tests/feature/flow_test.go

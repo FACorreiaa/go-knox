@@ -191,9 +191,24 @@ func backURL(r *http.Request) string {
 
 // Bind decodes the request body into dst through c.Bind: JSON, which Inertia
 // 3's forms and router send, or a form. On a POST, c.Bind also binds path
-// parameters but never the URL query, so a handler reads the same email as
-// the throttle key (KeyIPEmail). dst's fields need json and form tags.
+// parameters but not the URL query, so a handler reads the same email as the
+// throttle key (KeyIPEmail). dst's fields need json and form tags.
+//
+// c.Bind reads a urlencoded form from r.Form, which also holds the URL
+// query, so a field missing from the body would be taken from the query.
+// Bind hands it a request whose Form is the body's fields only.
 func Bind(c *echo.Context, dst any) error {
+	r := c.Request()
+	mediaType, _, _ := strings.Cut(r.Header.Get(echo.HeaderContentType), ";")
+	if strings.TrimSpace(mediaType) == echo.MIMEApplicationForm {
+		if err := r.ParseForm(); err != nil {
+			return echo.ErrBadRequest.Wrap(err)
+		}
+		body := *r
+		body.Form = r.PostForm
+		c.SetRequest(&body)
+		defer c.SetRequest(r)
+	}
 	return c.Bind(dst)
 }
 
