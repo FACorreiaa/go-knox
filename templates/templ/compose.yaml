@@ -67,6 +67,9 @@ services:
   worker:
     <<: *app
     command: ["queue:work"]
+    # Shutdown drains River (up to 15s), then DBOS (up to 10s); Docker's
+    # default 10s would SIGKILL it part-way.
+    stop_grace_period: 30s
     depends_on:
       migrate:
         condition: service_completed_successfully
