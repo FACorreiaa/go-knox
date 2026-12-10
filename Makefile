@@ -13,7 +13,7 @@ PACK := go run ./internal/pack/cmd -git
 REF_DB_PORT ?= 54329
 REF_TEST_DATABASE_URL = postgres://postgres:postgres@localhost:$(REF_DB_PORT)/app_test?sslmode=disable
 
-.PHONY: pack pack-check test ref-db ref-test ref-down e2e
+.PHONY: pack pack-check test ref-db ref-test ref-down inertia-ref inertia-test e2e
 
 # Regenerate the embedded archives from the git-tracked files in
 # templates/templ and overlays (untracked, unignored files make it fail).
@@ -44,6 +44,35 @@ ref-db:
 ref-test: ref-db
 	cd $(REF) && go tool templ generate && \
 		TEST_DATABASE_URL="$${TEST_DATABASE_URL:-$(REF_TEST_DATABASE_URL)}" go test -p 1 ./...
+
+# Materialise the reference app plus overlays/ui/inertia from the working tree
+# (uncommitted edits included, no make pack needed) into $(INERTIA_DIR), with
+# module and app name "app" like the reference app. Replaces $(INERTIA_DIR).
+# Fails if overlays/ui/inertia does not exist.
+INERTIA_DIR := build/inertia
+
+inertia-ref:
+	go run ./internal/materialize -ui inertia -out $(INERTIA_DIR)
+
+# Test the materialised Inertia app (needs Postgres, same rules as ref-test):
+# npm ci, templ generate, vet, go mod tidy -diff, the version-parity check
+# (every module templates/templ/go.mod requires is required at the same
+# version), go test, tsc --noEmit and vp build.
+# INERTIA_SKIP_WEB=1 skips the frontend steps (npm ci, tsc, vp build) for a
+# Go-only run.
+inertia-test: ref-db inertia-ref
+	@if [ "$${INERTIA_SKIP_WEB:-}" = 1 ]; then \
+		echo "inertia-test: INERTIA_SKIP_WEB=1, skipping npm ci, tsc and vp build"; \
+	else \
+		cd $(INERTIA_DIR) && npm ci --no-audit --no-fund; \
+	fi
+	cd $(INERTIA_DIR) && go tool templ generate && go vet ./... && go mod tidy -diff
+	go run ./internal/modparity $(REF)/go.mod $(INERTIA_DIR)/go.mod
+	cd $(INERTIA_DIR) && \
+		TEST_DATABASE_URL="$${TEST_DATABASE_URL:-$(REF_TEST_DATABASE_URL)}" go test -p 1 ./...
+	@if [ "$${INERTIA_SKIP_WEB:-}" != 1 ]; then \
+		cd $(INERTIA_DIR) && npx tsc --noEmit && npx vp build; \
+	fi
 
 ref-down:
 	cd $(REF) && DB_PORT=$(REF_DB_PORT) docker compose -p goknox-ref down -v
