@@ -118,37 +118,46 @@ func TestWorkRequiresBoot(t *testing.T) {
 	}
 }
 
+// workRun is a queue:work run in the background. done is closed when Run
+// returns, and err is then its result.
+type workRun struct {
+	done chan struct{}
+	err  error
+}
+
 // startWork runs cmd until the returned stop is called, which cancels its
 // context and returns Run's error. stop is also a test cleanup, registered
 // after tests.DB, so queue:work stops before the tables are truncated.
-func startWork(t *testing.T, cmd *commands.Work) (done <-chan error, stop func() error) {
+func startWork(t *testing.T, cmd *commands.Work) (run *workRun, stop func() error) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	ch := make(chan error, 1)
-	go func() { ch <- cmd.Run(ctx, nil) }()
+	run = &workRun{done: make(chan struct{})}
+	go func() {
+		run.err = cmd.Run(ctx, nil)
+		close(run.done)
+	}()
 	stop = func() error {
 		cancel()
 		select {
-		case err := <-ch:
-			ch <- nil // a later stop returns at once
-			return err
+		case <-run.done:
+			return run.err
 		case <-time.After(20 * time.Second):
 			return errors.New("Run did not return within 20s")
 		}
 	}
 	t.Cleanup(func() { _ = stop() })
-	return ch, stop
+	return run, stop
 }
 
 // pollUntil checks cond every 20ms until it holds, failing the test after 15s
 // or as soon as Run returns.
-func pollUntil(t *testing.T, done <-chan error, what string, cond func() bool) {
+func pollUntil(t *testing.T, run *workRun, what string, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(15 * time.Second)
 	for !cond() {
 		select {
-		case err := <-done:
-			t.Fatalf("Run returned while waiting for %s: %v", what, err)
+		case <-run.done:
+			t.Fatalf("Run returned while waiting for %s: %v", what, run.err)
 		default:
 		}
 		if time.Now().After(deadline) {
@@ -198,9 +207,9 @@ func TestWorkRunsQueuedListenerWithProductionWiring(t *testing.T) {
 		t.Fatal(err)
 	}
 	insertStartOnboarding(t, pool, u.ID)
-	done, stop := startWork(t, workCommand(t, 200*time.Millisecond))
+	run, stop := startWork(t, workCommand(t, 200*time.Millisecond))
 
-	pollUntil(t, done, "listener:start_onboarding to complete", func() bool {
+	pollUntil(t, run, "listener:start_onboarding to complete", func() bool {
 		var n int
 		if err := pool.QueryRow(ctx, `SELECT count(*) FROM river_job
 			WHERE kind = 'listener:start_onboarding' AND state = 'completed'`).Scan(&n); err != nil {
@@ -212,7 +221,7 @@ func TestWorkRunsQueuedListenerWithProductionWiring(t *testing.T) {
 	if status.Status != dbos.WorkflowStatusSuccess || !res.Reminded {
 		t.Fatalf("status %s, result %+v; want SUCCESS, reminded", status.Status, res)
 	}
-	pollUntil(t, done, "the verification and reminder jobs to complete", func() bool {
+	pollUntil(t, run, "the verification and reminder jobs to complete", func() bool {
 		var first, reminders int
 		if err := pool.QueryRow(ctx, `SELECT
 				count(*) FILTER (WHERE NOT coalesce((args->>'reminder')::boolean, false)),
@@ -244,10 +253,10 @@ func TestWorkStopsWorkflows(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = dbos.Shutdown(wf, 5*time.Second) })
-	done, stop := startWork(t, cmd)
+	run, stop := startWork(t, cmd)
 
 	id := workflows.OnboardingID(u.ID)
-	pollUntil(t, done, "the onboarding workflow to sleep", func() bool {
+	pollUntil(t, run, "the onboarding workflow to sleep", func() bool {
 		steps, err := dbos.GetWorkflowSteps(wf, id)
 		if err != nil {
 			t.Fatalf("GetWorkflowSteps: %v", err)
