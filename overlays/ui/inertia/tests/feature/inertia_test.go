@@ -258,8 +258,12 @@ func TestInertiaBackWithErrors(t *testing.T) {
 		t.Fatalf("errors shown twice: %v", p["errors"])
 	}
 
-	// No Referer, or one from another site, goes back to /.
-	for _, ref := range []string{"", "https://evil.example/login", "//evil.example/"} {
+	// No Referer, one from another site, or a same-host one whose path a
+	// browser reads as another host (protocol-relative) goes back to /.
+	for _, ref := range []string{
+		"", "https://evil.example/login", "//evil.example/",
+		"http://example.test//evil.example/", "http://example.test//evil.example",
+	} {
 		cl := c
 		if ref != "" {
 			cl = c.WithHeader("Referer", ref)
@@ -267,6 +271,26 @@ func TestInertiaBackWithErrors(t *testing.T) {
 		res := cl.Inertia(http.MethodPost, "/test/back", map[string]any{}).AssertStatus(http.StatusSeeOther)
 		if loc := res.Header.Get("Location"); loc != "/" {
 			t.Fatalf("Referer %q: Location = %q, want /", ref, loc)
+		}
+	}
+
+	// Backslashes come back percent-encoded (RequestURI escapes them), and
+	// encoded slashes stay encoded, so these resolve on this host. Whatever
+	// Location comes back must.
+	base, _ := url.Parse("http://example.test/test/back")
+	for _, ref := range []string{
+		`http://example.test/\evil.example`, `http://example.test/\/evil.example`,
+		"http://example.test/%5Cevil.example", "http://example.test/%2F%2Fevil.example",
+		"http://example.test/%2F/evil.example", `http://example.test/%5C\evil.example`,
+		"http://example.test/./%2Fevil.example", "http://example.test/login?next=//evil.example",
+	} {
+		res := c.WithHeader("Referer", ref).
+			Inertia(http.MethodPost, "/test/back", map[string]any{}).AssertStatus(http.StatusSeeOther)
+		loc := res.Header.Get("Location")
+		t.Logf("Referer %q: Location %q", ref, loc)
+		to, err := base.Parse(loc)
+		if err != nil || to.Host != "example.test" || strings.HasPrefix(loc, "//") || strings.HasPrefix(loc, `/\`) {
+			t.Fatalf("Referer %q: Location %q resolves to %v (%v), off this host", ref, loc, to, err)
 		}
 	}
 }

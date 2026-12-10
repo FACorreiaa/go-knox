@@ -174,13 +174,19 @@ func Back(c *echo.Context, s *services.Services, errs map[string]string) error {
 }
 
 // backURL returns the Referer's path and query when it points at this host,
-// and "/" otherwise, so Back never redirects off the site.
+// and "/" otherwise, so Back never redirects off the site. A path such as
+// "//evil.example/" or "/\evil.example" is "/" too: a browser reads it as a
+// URL on another host.
 func backURL(r *http.Request) string {
 	u, err := url.Parse(r.Referer())
 	if err != nil || u.Host != r.Host || (u.Scheme != "http" && u.Scheme != "https") {
 		return "/"
 	}
-	return u.RequestURI()
+	back := u.RequestURI()
+	if !strings.HasPrefix(back, "/") || strings.HasPrefix(back, "//") || strings.HasPrefix(back, `/\`) {
+		return "/"
+	}
+	return back
 }
 
 // Bind decodes the request body into dst through c.Bind: JSON, which Inertia
