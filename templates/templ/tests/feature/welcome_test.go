@@ -71,9 +71,9 @@ func TestPingRequiresCSRF(t *testing.T) {
 	c.PostForm("/welcome/ping", nil).AssertStatus(http.StatusForbidden)
 
 	c.Get("/").AssertOK()
-	token := c.Cookie("_csrf")
+	token := c.Cookie("XSRF-TOKEN")
 	if token == "" {
-		t.Fatal("no _csrf cookie after GET /")
+		t.Fatal("no XSRF-TOKEN cookie after GET /")
 	}
 	c.WithHeader("X-CSRF-Token", token).
 		PostForm("/welcome/ping", nil).
@@ -86,7 +86,7 @@ func TestPingRequiresCSRF(t *testing.T) {
 		AssertStatus(http.StatusForbidden)
 }
 
-// The token htmx sends (hx-headers on <body>) is the one in the _csrf cookie,
+// The token htmx sends (hx-headers on <body>) is the one in the XSRF-TOKEN cookie,
 // and posting it back works for a client without Fetch Metadata.
 func TestCSRFTokenFromRenderedPage(t *testing.T) {
 	c := tests.New(t).WithoutFetchMetadata()
@@ -104,13 +104,35 @@ func TestCSRFTokenFromRenderedPage(t *testing.T) {
 	if token == "" {
 		t.Fatalf("hx-headers has no X-CSRF-Token: %v", headers)
 	}
-	if cookie := c.Cookie("_csrf"); token != cookie {
-		t.Fatalf("rendered token %q != _csrf cookie %q", token, cookie)
+	if cookie := c.Cookie("XSRF-TOKEN"); token != cookie {
+		t.Fatalf("rendered token %q != XSRF-TOKEN cookie %q", token, cookie)
 	}
 	c.WithHeader("X-CSRF-Token", token).
 		PostForm("/welcome/ping", nil).
 		AssertOK().
 		AssertSee(`id="pong"`)
+}
+
+// Without Fetch Metadata, a script (axios, Inertia) reads the XSRF-TOKEN
+// cookie and sends it back as X-XSRF-TOKEN: a double-submit token.
+func TestCSRFXSRFCookieFallback(t *testing.T) {
+	c := tests.New(t).WithoutFetchMetadata()
+	cookies := c.Get("/login").AssertOK().Cookies("XSRF-TOKEN")
+	if len(cookies) != 1 {
+		t.Fatalf("GET /login set %d XSRF-TOKEN cookies, want 1", len(cookies))
+	}
+	if cookies[0].HttpOnly {
+		t.Error("XSRF-TOKEN cookie is HttpOnly; scripts must be able to read it")
+	}
+	token := cookies[0].Value
+	if token == "" {
+		t.Fatal("XSRF-TOKEN cookie is empty")
+	}
+	form := loginForm("nobody@example.com", "wrong password")
+	if res := c.WithHeader("X-XSRF-TOKEN", token).PostForm("/login", form); res.Code == http.StatusForbidden {
+		t.Fatalf("POST /login with X-XSRF-TOKEN: 403\n%s", res.Body)
+	}
+	c.PostForm("/login", form).AssertStatus(http.StatusForbidden)
 }
 
 func TestPingWithFetchMetadata(t *testing.T) {
@@ -177,7 +199,7 @@ func TestStatelessRoutesSetNoCookies(t *testing.T) {
 		}
 	}
 	if sc := c.Get("/").AssertOK().Header.Values("Set-Cookie"); len(sc) == 0 {
-		t.Error("GET / set no cookies; expected the _csrf cookie")
+		t.Error("GET / set no cookies; expected the XSRF-TOKEN cookie")
 	}
 }
 

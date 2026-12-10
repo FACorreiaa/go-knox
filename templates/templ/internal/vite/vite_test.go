@@ -91,3 +91,31 @@ func TestTagsNilFSAndLogger(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+// A CSS file both imported by a JS entry and passed as its own entry is
+// linked once.
+func TestTagsDeduplicates(t *testing.T) {
+	fsys := fstest.MapFS{"manifest.json": {Data: []byte(`{
+		"resources/js/app.ts":{"file":"assets/app-abc.js","css":["assets/app-def.css"],"isEntry":true},
+		"resources/css/app.css":{"file":"assets/app-def.css","isEntry":true}}`)}}
+	v := vite.New(filepath.Join(t.TempDir(), "hot"), fsys, newLogger(&bytes.Buffer{}))
+	out := string(v.Tags("resources/js/app.ts", "resources/css/app.css", "resources/js/app.ts"))
+	if n := strings.Count(out, `href="/build/assets/app-def.css"`); n != 1 {
+		t.Errorf("css linked %d times, want 1: %q", n, out)
+	}
+	if n := strings.Count(out, `src="/build/assets/app-abc.js"`); n != 1 {
+		t.Errorf("js loaded %d times, want 1: %q", n, out)
+	}
+}
+
+func TestTagsHotDeduplicates(t *testing.T) {
+	hot := filepath.Join(t.TempDir(), "hot")
+	if err := os.WriteFile(hot, []byte("http://localhost:5173"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	v := vite.New(hot, fstest.MapFS{}, newLogger(&bytes.Buffer{}))
+	out := string(v.Tags("resources/js/app.ts", "resources/js/app.ts"))
+	if n := strings.Count(out, `src="http://localhost:5173/resources/js/app.ts"`); n != 1 {
+		t.Errorf("entry loaded %d times, want 1: %q", n, out)
+	}
+}
