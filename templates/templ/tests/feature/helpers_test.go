@@ -133,3 +133,45 @@ func assertNotThrottled(t *testing.T, r *tests.Response) {
 		t.Fatalf("throttled inside the limit\n%s", r.Body)
 	}
 }
+
+// resetRejectCase is a reset-password POST that must be refused: setup turns
+// a fresh token and email for ada@example.com into the ones to post.
+type resetRejectCase struct {
+	name  string
+	setup func(t *testing.T, token, email string) (string, string)
+}
+
+// resetRejectCases are the refused reset tokens. The shared test checks that
+// each changes nothing; each UI's page test checks what the user sees.
+var resetRejectCases = []resetRejectCase{
+	{"reused token", func(t *testing.T, token, email string) (string, string) {
+		c := tests.New(t)
+		assertRedirect(t, c.PostForm("/reset-password", resetForm(token, email, "first new pass")), "/login")
+		return token, email
+	}},
+	{"wrong email", func(t *testing.T, token, email string) (string, string) {
+		createUser(t, func(u *models.User) { u.Email = "other@example.com" })
+		return token, "other@example.com"
+	}},
+	{"expired", func(t *testing.T, token, email string) (string, string) {
+		if _, err := tests.DB(t).Exec(context.Background(),
+			`UPDATE password_reset_tokens SET created_at = now() - interval '61 minutes'`); err != nil {
+			t.Fatal(err)
+		}
+		return token, email
+	}},
+	{"garbage token", func(t *testing.T, token, email string) (string, string) {
+		return "garbage", email
+	}},
+}
+
+// postRejectedReset creates ada@example.com, requests a reset link, applies
+// tc and posts the reset with the password "attacker pass".
+func postRejectedReset(t *testing.T, tc resetRejectCase) *tests.Response {
+	t.Helper()
+	createUser(t, func(u *models.User) { u.Email = "ada@example.com" })
+	c := tests.New(t)
+	token, email := tokenOf(t, requestResetLink(t, c, "ada@example.com"))
+	token, email = tc.setup(t, token, email)
+	return c.PostForm("/reset-password", resetForm(token, email, "attacker pass"))
+}

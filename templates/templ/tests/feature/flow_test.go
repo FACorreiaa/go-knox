@@ -252,37 +252,9 @@ func TestResetLogsOutOtherSessions(t *testing.T) {
 }
 
 func TestResetTokenRejects(t *testing.T) {
-	cases := []struct {
-		name  string
-		setup func(t *testing.T, token, email string) (string, string)
-	}{
-		{"reused token", func(t *testing.T, token, email string) (string, string) {
-			c := tests.New(t)
-			assertRedirect(t, c.PostForm("/reset-password", resetForm(token, email, "first new pass")), "/login")
-			return token, email
-		}},
-		{"wrong email", func(t *testing.T, token, email string) (string, string) {
-			createUser(t, func(u *models.User) { u.Email = "other@example.com" })
-			return token, "other@example.com"
-		}},
-		{"expired", func(t *testing.T, token, email string) (string, string) {
-			if _, err := tests.DB(t).Exec(context.Background(),
-				`UPDATE password_reset_tokens SET created_at = now() - interval '61 minutes'`); err != nil {
-				t.Fatal(err)
-			}
-			return token, email
-		}},
-		{"garbage token", func(t *testing.T, token, email string) (string, string) {
-			return "garbage", email
-		}},
-	}
-	for _, tc := range cases {
+	for _, tc := range resetRejectCases {
 		t.Run(tc.name, func(t *testing.T) {
-			createUser(t, func(u *models.User) { u.Email = "ada@example.com" })
-			c := tests.New(t)
-			token, email := tokenOf(t, requestResetLink(t, c, "ada@example.com"))
-			token, email = tc.setup(t, token, email)
-			res := c.PostForm("/reset-password", resetForm(token, email, "attacker pass"))
+			res := postRejectedReset(t, tc)
 			if res.Code == http.StatusSeeOther && res.Header.Get("Location") == "/login" {
 				t.Fatal("a rejected token was redirected to /login as a success")
 			}

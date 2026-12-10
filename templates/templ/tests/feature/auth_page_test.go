@@ -137,14 +137,21 @@ func TestResetPasswordPageRenders(t *testing.T) {
 	c.Get(requestResetLink(t, c, "ada@example.com")).AssertOK().AssertSee("Reset password")
 }
 
-// A bad token or a too-long password re-renders the form with a 422.
+// A refused token (reused, wrong email, expired or garbage) or a too-long
+// password re-renders the form with a 422.
 func TestResetPasswordRejectedPage(t *testing.T) {
-	createUser(t, func(u *models.User) { u.Email = "ada@example.com" })
-	c := tests.New(t)
-	token, email := tokenOf(t, requestResetLink(t, c, "ada@example.com"))
-	c.PostForm("/reset-password", resetForm("garbage", email, "attacker pass")).
-		AssertStatus(422).AssertSee("This password reset token is invalid.")
-	c.PostForm("/reset-password", resetForm(token, email, strings.Repeat("a", 73))).AssertStatus(422)
+	for _, tc := range resetRejectCases {
+		t.Run(tc.name, func(t *testing.T) {
+			postRejectedReset(t, tc).AssertStatus(422).AssertSee("This password reset token is invalid.")
+		})
+	}
+
+	t.Run("too long", func(t *testing.T) {
+		createUser(t, func(u *models.User) { u.Email = "ada@example.com" })
+		c := tests.New(t)
+		token, email := tokenOf(t, requestResetLink(t, c, "ada@example.com"))
+		c.PostForm("/reset-password", resetForm(token, email, strings.Repeat("a", 73))).AssertStatus(422)
+	})
 }
 
 func TestVerifyNoticePageRenders(t *testing.T) {
