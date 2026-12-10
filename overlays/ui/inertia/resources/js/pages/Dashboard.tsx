@@ -2,7 +2,7 @@ import { Head, router, useHttp, usePage } from "@inertiajs/react";
 import { useState } from "react";
 import { Button } from "../components/ui/button";
 import { useEventSource } from "../hooks/use-event-source";
-import { type Notification, parseNotification, prependUnique } from "../lib/notifications";
+import { type Notification, parseNotification, prependUnique } from "../notifications";
 import { notifyOutcome } from "../lib/notify";
 
 /** props.stream is the user's private /broadcast stream, with its cursor. */

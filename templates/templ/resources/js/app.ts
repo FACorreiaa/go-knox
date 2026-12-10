@@ -1,7 +1,7 @@
 import "../css/app.css";
 import "htmx.org";
 import Alpine from "alpinejs";
-import { notifications } from "./notifications";
+import { notifications } from "./alpine/notifications";
 
 declare global {
   interface Window {

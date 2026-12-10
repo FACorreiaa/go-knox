@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { openStream } from "../lib/sse";
+import { openStream } from "../sse";
 
 /**
  * Subscribes to url (a /broadcast stream) while the component is mounted and
@@ -8,8 +8,9 @@ import { openStream } from "../lib/sse";
  * onMessage alone does not reopen it.
  *
  * It reopens a stream the browser gave up on (an HTTP error) from the last
- * seen id (lib/sse.ts). On `event: reset` (the server can no longer replay
- * from the cursor) it reloads the page, which starts from a fresh cursor.
+ * seen id (openStream in resources/js/sse.ts, which the Templ UI shares). On
+ * `event: reset` (the server can no longer replay from the cursor) it
+ * reloads the page, which starts from a fresh cursor.
  */
 export function useEventSource(
   url: string | null,

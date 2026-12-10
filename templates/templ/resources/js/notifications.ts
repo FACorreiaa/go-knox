@@ -1,5 +1,3 @@
-import { openStream } from "./sse";
-
 /** The JSON payload of a "notification" broadcast. */
 export interface Notification {
   id: string;
@@ -13,29 +11,19 @@ export function prependUnique(list: Notification[], n: Notification): Notificati
 }
 
 /**
- * The dashboard's live list (x-data="notifications"). It subscribes to the
- * stream URL in the element's data-stream attribute.
+ * Parses a "notification" broadcast payload, or returns null when it is not
+ * valid JSON or lacks a string id, message or at, so the caller skips it.
  */
-export function notifications() {
-  let close: (() => void) | undefined;
-  return {
-    items: [] as Notification[],
-    init(this: { $el: HTMLElement; items: Notification[] }) {
-      const url = this.$el.dataset.stream;
-      if (!url) return;
-      close = openStream(url, {
-        notification: (data) => {
-          this.items = prependUnique(this.items, JSON.parse(data) as Notification);
-        },
-        // The server lost our cursor (history pruned): start over from a fresh page.
-        reset: () => location.reload(),
-      });
-    },
-    destroy() {
-      close?.();
-    },
-    time(n: Notification): string {
-      return new Date(n.at).toLocaleTimeString();
-    },
-  };
+export function parseNotification(data: string): Notification | null {
+  let v: unknown;
+  try {
+    v = JSON.parse(data);
+  } catch {
+    return null;
+  }
+  if (typeof v !== "object" || v === null) return null;
+  const n = v as Record<string, unknown>;
+  return typeof n.id === "string" && typeof n.message === "string" && typeof n.at === "string"
+    ? { id: n.id, message: n.message, at: n.at }
+    : null;
 }
