@@ -34,16 +34,23 @@ var (
 // Tests using it must not call t.Parallel().
 func DB(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	once.Do(func() { pool, perr = setup(context.Background()) })
-	if perr != nil {
-		t.Fatalf("test database: %v", perr)
-	}
+	migrated(t)
 	t.Cleanup(func() {
 		if err := truncateAll(context.Background(), pool); err != nil {
 			t.Errorf("truncate: %v", err)
 		}
 	})
 	return pool
+}
+
+// migrated creates and migrates the test database on first use, without
+// registering a truncation.
+func migrated(t *testing.T) {
+	t.Helper()
+	once.Do(func() { pool, perr = setup(context.Background()) })
+	if perr != nil {
+		t.Fatalf("test database: %v", perr)
+	}
 }
 
 // truncateAll empties every table in schema public and schema dbos, including

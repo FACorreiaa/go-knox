@@ -25,9 +25,11 @@ import (
 const VerificationLinkLifetime = 60 * time.Minute
 
 // SendVerificationEmailArgs carries the user id only; the worker signs the
-// link itself, so no link is ever stored in the queue.
+// link itself, so no link is ever stored in the queue. Reminder changes the
+// subject only.
 type SendVerificationEmailArgs struct {
-	UserID int64 `json:"user_id"`
+	UserID   int64 `json:"user_id"`
+	Reminder bool  `json:"reminder,omitempty"`
 }
 
 func (SendVerificationEmailArgs) Kind() string { return "send_verification_email" }
@@ -73,9 +75,13 @@ func (w *SendVerificationEmailWorker) Work(ctx context.Context, job *river.Job[S
 	if err := mailviews.VerifyEmail(appName, link).Render(ctx, &html); err != nil {
 		return err
 	}
+	subject := "Verify your email address"
+	if job.Args.Reminder {
+		subject = "Reminder: verify your email address"
+	}
 	return w.Deps.Mail.Send(ctx, mail.Message{
 		To:      u.Email,
-		Subject: "Verify your email address",
+		Subject: subject,
 		Text:    mailviews.VerifyEmailText(appName, link),
 		HTML:    html.String(),
 	})
