@@ -3,6 +3,7 @@ package routes
 
 import (
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/labstack/echo/v5"
@@ -17,40 +18,55 @@ import (
 	"app/services"
 )
 
+// PageMiddlewareHook is a test hook. When non-nil, Web calls it instead of
+// pageMiddleware (pages.go), so a test can see which routes get the page
+// middleware. Leave it nil outside tests.
+var PageMiddlewareHook func(*services.Services) []echo.MiddlewareFunc
+
 // Web registers the browser-facing routes.
 func Web(e *echo.Echo, s *services.Services) {
-	e.GET("/", welcome.Show(s))
-	e.POST("/welcome/ping", welcome.Ping(s))
+	// Page routes run the UI's page middleware first, then their own.
+	pageMW := pageMiddleware
+	if PageMiddlewareHook != nil {
+		pageMW = PageMiddlewareHook
+	}
+	pm := pageMW(s)
+	page := func(m ...echo.MiddlewareFunc) []echo.MiddlewareFunc { return slices.Concat(pm, m) }
+
+	e.GET("/", welcome.Show(s), page()...)
+	e.POST("/welcome/ping", welcome.Ping(s), page()...)
 
 	// Throttle stores are created here, so each server has its own counters.
 	// Middleware is attached per route, not through an empty-prefix group:
 	// Echo would run a group's middleware on unmatched paths too, turning
 	// 404s into redirects.
 	guest := auth.RequireGuest()
-	e.GET("/register", authhandlers.ShowRegister(s), guest)
-	e.POST("/register", authhandlers.Register(s), guest, web.Throttle(10, time.Hour, web.KeyIP))
-	e.GET("/login", authhandlers.ShowLogin(s), guest)
+	e.GET("/register", authhandlers.ShowRegister(s), page(guest)...)
+	e.POST("/register", authhandlers.Register(s), page(guest, web.Throttle(10, time.Hour, web.KeyIP))...)
+	e.GET("/login", authhandlers.ShowLogin(s), page(guest)...)
 	// Login and forgot-password: a tight limit per IP and email, plus a
 	// looser one per IP so one address cannot try many emails.
-	e.POST("/login", authhandlers.Login(s), guest,
-		web.Throttle(30, time.Minute, web.KeyIP), web.Throttle(5, time.Minute, web.KeyIPEmail))
-	e.GET("/forgot-password", authhandlers.ShowForgotPassword(s), guest)
-	e.POST("/forgot-password", authhandlers.ForgotPassword(s), guest,
-		web.Throttle(30, time.Minute, web.KeyIP), web.Throttle(3, time.Minute, web.KeyIPEmail))
-	e.GET("/reset-password/:token", authhandlers.ShowResetPassword(s), guest)
-	e.POST("/reset-password", authhandlers.ResetPassword(s), guest)
+	e.POST("/login", authhandlers.Login(s), page(guest,
+		web.Throttle(30, time.Minute, web.KeyIP), web.Throttle(5, time.Minute, web.KeyIPEmail))...)
+	e.GET("/forgot-password", authhandlers.ShowForgotPassword(s), page(guest)...)
+	e.POST("/forgot-password", authhandlers.ForgotPassword(s), page(guest,
+		web.Throttle(30, time.Minute, web.KeyIP), web.Throttle(3, time.Minute, web.KeyIPEmail))...)
+	e.GET("/reset-password/:token", authhandlers.ShowResetPassword(s), page(guest)...)
+	e.POST("/reset-password", authhandlers.ResetPassword(s), page(guest)...)
 
 	authed := auth.RequireAuth(s.Sessions)
-	e.POST("/logout", authhandlers.Logout(s), authed)
+	e.POST("/logout", authhandlers.Logout(s), page(authed)...)
 	verified := auth.RequireVerified()
-	e.GET("/dashboard", dashboard.Show(s), authed, verified)
-	e.POST("/dashboard/notify", dashboard.Notify(s), authed, verified,
-		web.Throttle(10, time.Minute, authhandlers.KeyUserID))
+	e.GET("/dashboard", dashboard.Show(s), page(authed, verified)...)
+	e.POST("/dashboard/notify", dashboard.Notify(s), page(authed, verified,
+		web.Throttle(10, time.Minute, authhandlers.KeyUserID))...)
 
-	e.GET("/verify-email", authhandlers.ShowVerifyNotice(s), authed)
-	e.POST("/email/verification-notification", authhandlers.ResendVerification(s), authed,
-		web.Throttle(6, time.Minute, authhandlers.KeyUserID))
-	e.GET("/verify-email/:id/:hash", authhandlers.Verify(s), authed)
+	e.GET("/verify-email", authhandlers.ShowVerifyNotice(s), page(authed)...)
+	e.POST("/email/verification-notification", authhandlers.ResendVerification(s), page(authed,
+		web.Throttle(6, time.Minute, authhandlers.KeyUserID))...)
+	e.GET("/verify-email/:id/:hash", authhandlers.Verify(s), page(authed)...)
+
+	// The routes below are not pages, so they never get page middleware.
 
 	// Server-sent events; guests may subscribe to public channels.
 	e.GET("/broadcast", broadcast.Stream(s))

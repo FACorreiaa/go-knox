@@ -1,6 +1,7 @@
 package web_test
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -37,5 +38,65 @@ func TestKeyIPEmailHashesTheEmail(t *testing.T) {
 	long := keyFor(strings.Repeat("x", 10000) + "@example.com")
 	if len(long) != len(short) {
 		t.Fatalf("key length %d for a long email, want %d (bounded)", len(long), len(short))
+	}
+}
+
+// jsonCtx builds a POST /login carrying body as JSON from the same IP as keyFor.
+func jsonCtx(body string) *echo.Context {
+	req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json; charset=utf-8")
+	req.RemoteAddr = "192.0.2.7:1234"
+	return echo.New().NewContext(req, httptest.NewRecorder())
+}
+
+func TestThrottleKeyIPEmailReadsJSON(t *testing.T) {
+	form := keyFor("ada@x.io")
+	if got := web.KeyIPEmail(jsonCtx(`{"email":" Ada@x.io "}`)); got != form {
+		t.Fatalf("JSON key %q, want the form key %q", got, form)
+	}
+	if web.KeyIPEmail(jsonCtx(`{"email":"bob@x.io"}`)) == form {
+		t.Fatal("different JSON emails share a key")
+	}
+
+	// The handler can still bind the body after the key is read.
+	c := jsonCtx(`{"email":"ada@x.io","password":"secret"}`)
+	web.KeyIPEmail(c)
+	var in struct {
+		Email    string `json:"email"`
+		Password string `json:"password"`
+	}
+	if err := c.Bind(&in); err != nil {
+		t.Fatalf("bind after key: %v", err)
+	}
+	if in.Email != "ada@x.io" || in.Password != "secret" {
+		t.Fatalf("bound %+v after the key was read", in)
+	}
+
+	// A JSON body never falls back to the form or query string.
+	q := httptest.NewRequest(http.MethodPost, "/login?email=ada@x.io", strings.NewReader(`{}`))
+	q.Header.Set("Content-Type", "application/json")
+	q.RemoteAddr = "192.0.2.7:1234"
+	if web.KeyIPEmail(echo.New().NewContext(q, httptest.NewRecorder())) == form {
+		t.Fatal("JSON request keyed on the query-string email")
+	}
+}
+
+func TestThrottleKeyIPEmailBadJSON(t *testing.T) {
+	empty := keyFor("")
+	big := `{"email":"ada@x.io","pad":"` + strings.Repeat("x", 1<<20) + `"}`
+	for name, body := range map[string]string{
+		"malformed":    `{"email":`,
+		"not a string": `{"email":42}`,
+		"oversize":     big,
+	} {
+		c := jsonCtx(body)
+		if got := web.KeyIPEmail(c); got != empty {
+			t.Errorf("%s: key %q, want the empty-email key %q", name, got, empty)
+		}
+		// The handler still sees the whole body.
+		b, err := io.ReadAll(c.Request().Body)
+		if err != nil || string(b) != body {
+			t.Errorf("%s: body after key has %d bytes (err %v), want %d", name, len(b), err, len(body))
+		}
 	}
 }
