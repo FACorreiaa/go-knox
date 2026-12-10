@@ -86,4 +86,7 @@ func TestNotifyRequiresAuth(t *testing.T) {
 	c := tests.New(t)
 	res := c.PostForm("/dashboard/notify", nil)
 	assertRedirect(t, res, "/login")
+	// A script asking for JSON (Inertia's useHttp does) gets a 401 instead,
+	// so an expired session cannot look like a sent notification.
+	c.PostJSON("/dashboard/notify", map[string]any{}).AssertStatus(http.StatusUnauthorized)
 }

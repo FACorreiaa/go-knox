@@ -1,8 +1,9 @@
-import { Head, useHttp, usePage } from "@inertiajs/react";
+import { Head, router, useHttp, usePage } from "@inertiajs/react";
 import { useState } from "react";
 import { Button } from "../components/ui/button";
 import { useEventSource } from "../hooks/use-event-source";
 import { type Notification, parseNotification, prependUnique } from "../lib/notifications";
+import { notifyOutcome } from "../lib/notify";
 
 /** props.stream is the user's private /broadcast stream, with its cursor. */
 export default function Dashboard({ stream }: { stream?: string }) {
@@ -12,9 +13,31 @@ export default function Dashboard({ stream }: { stream?: string }) {
   // Inertia's HTTP client (which sends X-XSRF-TOKEN) rather than the router.
   const notify = useHttp({});
   const [failed, setFailed] = useState(false);
-  const send = () => {
+  const send = async () => {
     setFailed(false);
-    notify.post("/dashboard/notify").catch(() => setFailed(true));
+    let status: number | undefined;
+    try {
+      await notify.post("/dashboard/notify", {
+        onSuccess: (_, res) => {
+          status = res.status;
+        },
+        onHttpException: (res) => {
+          status = res.status;
+        },
+      });
+    } catch {
+      // status says what happened; a network error leaves it undefined.
+    }
+    switch (notifyOutcome(status)) {
+      case "login":
+        // The session expired: reloading the dashboard redirects to /login,
+        // which then returns here.
+        router.reload();
+        break;
+      case "failed":
+        setFailed(true);
+        break;
+    }
   };
 
   useEventSource(stream ?? null, "notification", (data) => {
