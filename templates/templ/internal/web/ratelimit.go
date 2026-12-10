@@ -55,7 +55,10 @@ const maxKeyBody = 1 << 20
 // restored, so the handler can still bind it.
 func emailField(c *echo.Context) string {
 	r := c.Request()
-	if !strings.HasPrefix(r.Header.Get(echo.HeaderContentType), echo.MIMEApplicationJSON) {
+	// The media type is matched as c.Bind matches it, so the key reads
+	// JSON exactly when the handler will bind JSON.
+	mediaType, _, _ := strings.Cut(r.Header.Get(echo.HeaderContentType), ";")
+	if strings.TrimSpace(mediaType) != echo.MIMEApplicationJSON {
 		return c.FormValue("email")
 	}
 	if r.Body == nil || r.Body == http.NoBody {
