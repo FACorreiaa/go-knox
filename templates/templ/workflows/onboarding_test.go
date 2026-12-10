@@ -32,9 +32,12 @@ func newClient(t *testing.T, delay time.Duration) (*tests.Client, *services.Serv
 	return c, svc
 }
 
-func createUser(t *testing.T, verified bool) *models.User {
+// The helpers take s.DB rather than calling tests.DB, which would register
+// another truncation, run before the workers' shutdown.
+
+func createUser(t *testing.T, s *services.Services, verified bool) *models.User {
 	t.Helper()
-	u, err := factories.CreateUser(context.Background(), tests.DB(t), func(u *models.User) {
+	u, err := factories.CreateUser(context.Background(), s.DB, func(u *models.User) {
 		if verified {
 			now := time.Now()
 			u.EmailVerifiedAt = &now
@@ -60,9 +63,9 @@ func subjectsTo(c *tests.Client, email string) []string {
 
 // verificationJobs counts send_verification_email rows for userID, split by
 // whether they are reminders.
-func verificationJobs(t *testing.T, userID int64) (first, reminders int) {
+func verificationJobs(t *testing.T, s *services.Services, userID int64) (first, reminders int) {
 	t.Helper()
-	err := tests.DB(t).QueryRow(context.Background(), `SELECT
+	err := s.DB.QueryRow(context.Background(), `SELECT
 			count(*) FILTER (WHERE NOT coalesce((args->>'reminder')::boolean, false)),
 			count(*) FILTER (WHERE coalesce((args->>'reminder')::boolean, false))
 		FROM river_job WHERE kind = 'send_verification_email' AND (args->>'user_id')::bigint = $1`, userID).Scan(&first, &reminders)
@@ -94,7 +97,7 @@ func startOnboarding(t *testing.T, s *services.Services, userID int64) {
 func TestOnboardingRemindsUnverifiedUser(t *testing.T) {
 	c, s := newClient(t, 200*time.Millisecond)
 	c.StartWorkflows()
-	u := createUser(t, false)
+	u := createUser(t, s, false)
 
 	startOnboarding(t, s, u.ID)
 	status, res := tests.WaitWorkflow[workflows.OnboardingResult](t, workflows.OnboardingID(u.ID))
@@ -112,7 +115,7 @@ func TestOnboardingRemindsUnverifiedUser(t *testing.T) {
 func TestOnboardingSkipsVerifiedUser(t *testing.T) {
 	c, s := newClient(t, 200*time.Millisecond)
 	c.StartWorkflows()
-	u := createUser(t, true)
+	u := createUser(t, s, true)
 
 	startOnboarding(t, s, u.ID)
 	status, res := tests.WaitWorkflow[workflows.OnboardingResult](t, workflows.OnboardingID(u.ID))
@@ -129,14 +132,14 @@ func TestOnboardingSkipsVerifiedUser(t *testing.T) {
 func TestOnboardingDeletedUser(t *testing.T) {
 	c, s := newClient(t, time.Second)
 	c.StartWorkflows()
-	u := createUser(t, false)
+	u := createUser(t, s, false)
 
 	startOnboarding(t, s, u.ID)
 	waitFor(t, "the verification job", func() bool {
-		first, _ := verificationJobs(t, u.ID)
+		first, _ := verificationJobs(t, s, u.ID)
 		return first > 0
 	})
-	if _, err := tests.DB(t).Exec(context.Background(), `DELETE FROM users WHERE id = $1`, u.ID); err != nil {
+	if _, err := s.DB.Exec(context.Background(), `DELETE FROM users WHERE id = $1`, u.ID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -149,12 +152,12 @@ func TestOnboardingDeletedUser(t *testing.T) {
 func TestStartOnboardingIsIdempotent(t *testing.T) {
 	c, s := newClient(t, 200*time.Millisecond)
 	c.StartWorkflows()
-	u := createUser(t, false)
+	u := createUser(t, s, false)
 
 	startOnboarding(t, s, u.ID)
 	startOnboarding(t, s, u.ID)
 	var n int
-	if err := tests.DB(t).QueryRow(context.Background(),
+	if err := s.DB.QueryRow(context.Background(),
 		`SELECT count(*) FROM dbos.workflow_status WHERE workflow_uuid = $1`, workflows.OnboardingID(u.ID)).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
@@ -176,16 +179,20 @@ func TestStartOnboardingIsIdempotent(t *testing.T) {
 // A workflow interrupted mid-sleep is recovered by the next worker with the
 // same executor ID and version, and resumes after its last recorded step.
 // It runs workers A and B by hand rather than through c.StartWorkflows, so
-// no third worker could pick the workflow up.
+// no third worker could pick the workflow up. Cancelling A's context before
+// Shutdown must not cancel the workflow either.
 func TestOnboardingSurvivesWorkerRestart(t *testing.T) {
 	_, s := newClient(t, 2*time.Second)
-	u := createUser(t, false)
+	u := createUser(t, s, false)
 	id := workflows.OnboardingID(u.ID)
 
-	a := launchWorker(t, s)
+	// A runs under a cancellable context, as queue:work's signal context is.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	a := launchWorker(t, ctx, s)
 	startOnboarding(t, s, u.ID)
 	waitFor(t, "the verification job", func() bool {
-		first, _ := verificationJobs(t, u.ID)
+		first, _ := verificationJobs(t, s, u.ID)
 		return first > 0
 	})
 	// The job row commits before DBOS records the step; wait until the step
@@ -202,6 +209,7 @@ func TestOnboardingSurvivesWorkerRestart(t *testing.T) {
 		return slices.Contains(names, "send_verification") && slices.Contains(names, "DBOS.sleep")
 	})
 
+	cancel()
 	if err := dbos.Shutdown(a, 5*time.Second); err != nil {
 		t.Fatalf("shutdown A: %v", err)
 	}
@@ -217,20 +225,20 @@ func TestOnboardingSurvivesWorkerRestart(t *testing.T) {
 		t.Fatalf("status after shutdown %s, want PENDING", st.Status)
 	}
 
-	launchWorker(t, s)
+	launchWorker(t, context.Background(), s)
 	status, res := tests.WaitWorkflow[workflows.OnboardingResult](t, id)
 	if status.Status != dbos.WorkflowStatusSuccess || !res.Reminded {
 		t.Fatalf("status %s, result %+v; want SUCCESS, reminded", status.Status, res)
 	}
-	if first, reminders := verificationJobs(t, u.ID); first != 1 || reminders != 1 {
+	if first, reminders := verificationJobs(t, s, u.ID); first != 1 || reminders != 1 {
 		t.Fatalf("verification jobs: %d first, %d reminders; want 1 and 1", first, reminders)
 	}
 }
 
 // launchWorker builds and launches a worker on s, shut down when the test ends.
-func launchWorker(t *testing.T, s *services.Services) dbos.Context {
+func launchWorker(t *testing.T, ctx context.Context, s *services.Services) dbos.Context {
 	t.Helper()
-	w, err := workflows.NewWorker(context.Background(), s)
+	w, err := workflows.NewWorker(ctx, s)
 	if err != nil {
 		t.Fatalf("NewWorker: %v", err)
 	}

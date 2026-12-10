@@ -13,10 +13,14 @@ import (
 )
 
 // NewWorker builds a DBOS context that runs the registered workflows. It is
-// not launched: call dbos.Launch, and dbos.Shutdown when done. Migrations are
-// skipped because migrate creates the schema.
+// not launched: call dbos.Launch, and dbos.Shutdown to stop it. Migrations
+// are skipped because migrate creates the schema.
+//
+// ctx's cancellation is dropped: DBOS treats a cancelled parent context as a
+// cancel of every running workflow (marked CANCELLED, never recovered),
+// whereas Shutdown leaves them PENDING for the next worker to resume.
 func NewWorker(ctx context.Context, s *services.Services) (dbos.Context, error) {
-	w, err := dbos.NewContext(ctx, dbos.Config{
+	w, err := dbos.NewContext(context.WithoutCancel(ctx), dbos.Config{
 		DatabaseURL:        s.Config.DatabaseURL,
 		AppName:            AppName,
 		DatabaseSchema:     Schema,
