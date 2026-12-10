@@ -29,6 +29,7 @@ func TestValidate(t *testing.T) {
 		{name: "name with tab", in: Options{Dir: "x", AppName: "My\tShop"}, wantErr: "invalid app name", contain: true},
 		{name: "name unrepresentable in .env", in: Options{Dir: "x", AppName: `Bob's "Shop"`}, wantErr: "invalid app name", contain: true},
 		{name: "name ending in backslash", in: Options{Dir: "x", AppName: `Bob's \`}, wantErr: "invalid app name", contain: true},
+		{name: "name ending in backslash, no quote", in: Options{Dir: "x", AppName: `Foo\`}, wantErr: "invalid app name", contain: true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -48,6 +49,40 @@ func TestValidate(t *testing.T) {
 			}
 			if o != tc.want {
 				t.Fatalf("got %+v, want %+v", o, tc.want)
+			}
+		})
+	}
+}
+
+func TestFieldChecks(t *testing.T) {
+	tests := []struct {
+		name    string
+		check   func(string) error
+		in      string
+		wantErr string // exact; empty means accepted
+	}{
+		{"ui ok", CheckUI, "templ", ""},
+		{"proxy ok", CheckProxy, "caddy", ""},
+		{"deploy ok", CheckDeploy, "hetzner", ""},
+		{"module ok", CheckModule, "example.com/shop", ""},
+		{"app name ok", CheckAppName, "My Shop", ""},
+		{"ui inertia", CheckUI, "inertia", `ui "inertia" arrives in phase 3`},
+		{"ui unknown", CheckUI, "vue", `unknown ui "vue"`},
+		{"proxy nginx", CheckProxy, "nginx", `proxy "nginx" arrives in phase 4`},
+		{"deploy k8s", CheckDeploy, "k8s", `deploy "k8s" arrives in phase 4`},
+		{"module space", CheckModule, "My App", `invalid module path "My App": malformed import path "My App": invalid char ' '`},
+		{"app name backslash", CheckAppName, `Foo\`, `invalid app name "Foo\\": ends with \, which .env cannot hold`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.check(tc.in)
+			switch {
+			case tc.wantErr == "" && err != nil:
+				t.Fatalf("want nil, got %v", err)
+			case tc.wantErr != "" && err == nil:
+				t.Fatalf("want error %q, got nil", tc.wantErr)
+			case tc.wantErr != "" && err.Error() != tc.wantErr:
+				t.Fatalf("got %q, want %q", err, tc.wantErr)
 			}
 		})
 	}

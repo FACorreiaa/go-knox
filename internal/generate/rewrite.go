@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"regexp"
 	"strings"
 	"unicode"
@@ -74,9 +75,16 @@ func subImport(re *regexp.Regexp, line []byte, module string) []byte {
 	return append(out, line[m[1]:]...)
 }
 
-// checkAppName rejects names that cannot be written to .env.example so that
+// CheckAppName rejects names that cannot be written to .env.example so that
 // both godotenv and docker compose read them back unchanged.
-func checkAppName(name string) error {
+func CheckAppName(name string) error {
+	if err := checkAppNameReason(name); err != nil {
+		return fmt.Errorf("invalid app name %q: %w", name, err)
+	}
+	return nil
+}
+
+func checkAppNameReason(name string) error {
 	if strings.IndexFunc(name, unicode.IsControl) >= 0 {
 		return errors.New("contains a control character")
 	}
@@ -86,12 +94,17 @@ func checkAppName(name string) error {
 	if strings.Contains(name, "'") && (strings.HasSuffix(name, `"`) || strings.HasSuffix(name, `\`)) {
 		return errors.New(`contains ' and ends with " or \, which .env cannot hold`)
 	}
+	// Without a ', a trailing \ is still rejected: the name is written
+	// single-quoted and does not round-trip.
+	if strings.HasSuffix(name, `\`) {
+		return errors.New(`ends with \, which .env cannot hold`)
+	}
 	return nil
 }
 
 // envValue renders name as a .env value: bare when plain, single-quoted
 // (literal: no escapes, no $ expansion) otherwise, and double-quoted with \,
-// " and $ escaped only when it contains a '. See checkAppName.
+// " and $ escaped only when it contains a '. See CheckAppName.
 func envValue(name string) string {
 	switch {
 	case envPlain.MatchString(name):
