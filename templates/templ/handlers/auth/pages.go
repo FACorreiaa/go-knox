@@ -1,0 +1,162 @@
+package auth
+
+import (
+	"errors"
+	"net/http"
+	"strings"
+
+	"github.com/labstack/echo/v5"
+
+	"app/internal/accounts"
+	"app/internal/auth"
+	"app/internal/web"
+	"app/models"
+	"app/services"
+	authviews "app/views/auth"
+)
+
+// ShowRegister renders the registration form.
+func ShowRegister(s *services.Services) echo.HandlerFunc {
+	return func(c *echo.Context) error {
+		return web.Render(c, http.StatusOK, authviews.Register(web.NewPage(c, s, "Register"), "", "", nil))
+	}
+}
+
+// Register validates the form, creates the user and logs them in.
+func Register(s *services.Services) echo.HandlerFunc {
+	return func(c *echo.Context) error {
+		in := registerForm(c)
+		ctx := c.Request().Context()
+		u, errs, err := accounts.Register(ctx, s, in)
+		if err != nil {
+			return err
+		}
+		if len(errs) > 0 {
+			return web.Render(c, http.StatusUnprocessableEntity,
+				authviews.Register(web.NewPage(c, s, "Register"), in.Name, in.Email, errs))
+		}
+		if err := auth.Login(ctx, s.Sessions, u, false, s.Config.SessionRememberLifetime); err != nil {
+			return err
+		}
+		web.Flash(c, s.Sessions, "success", "Welcome!")
+		return c.Redirect(http.StatusSeeOther, "/dashboard")
+	}
+}
+
+// registerForm reads the registration form. Name and email come back
+// normalised, so a re-rendered form shows what was checked.
+func registerForm(c *echo.Context) accounts.RegisterInput {
+	return accounts.RegisterInput{
+		Name:                 strings.TrimSpace(c.FormValue("name")),
+		Email:                accounts.NormalizeEmail(c.FormValue("email")),
+		Password:             c.FormValue("password"),
+		PasswordConfirmation: c.FormValue("password_confirmation"),
+	}
+}
+
+// ShowLogin renders the login form.
+func ShowLogin(s *services.Services) echo.HandlerFunc {
+	return func(c *echo.Context) error {
+		return web.Render(c, http.StatusOK, authviews.Login(web.NewPage(c, s, "Log in"), "", ""))
+	}
+}
+
+// Login checks the credentials and starts a session. Unknown email and wrong
+// password give the same answer.
+func Login(s *services.Services) echo.HandlerFunc {
+	return func(c *echo.Context) error {
+		ctx := c.Request().Context()
+		email := accounts.NormalizeEmail(c.FormValue("email"))
+		u, err := auth.Attempt(ctx, s.DB, email, c.FormValue("password"))
+		if errors.Is(err, auth.ErrInvalidCredentials) {
+			return web.Render(c, http.StatusUnprocessableEntity,
+				authviews.Login(web.NewPage(c, s, "Log in"), email, "These credentials do not match our records."))
+		}
+		if err != nil {
+			return err
+		}
+		remember := c.FormValue("remember") == "on"
+		if err := auth.Login(ctx, s.Sessions, u, remember, s.Config.SessionRememberLifetime); err != nil {
+			return err
+		}
+		return c.Redirect(http.StatusSeeOther, auth.Intended(ctx, s.Sessions, "/dashboard"))
+	}
+}
+
+// ShowForgotPassword renders the "email me a reset link" form.
+func ShowForgotPassword(s *services.Services) echo.HandlerFunc {
+	return func(c *echo.Context) error {
+		return web.Render(c, http.StatusOK, authviews.ForgotPassword(web.NewPage(c, s, "Forgot password"), "", ""))
+	}
+}
+
+// ForgotPassword queues a reset mail for any well-formed email and answers
+// the same way whether or not the address is registered.
+func ForgotPassword(s *services.Services) echo.HandlerFunc {
+	return func(c *echo.Context) error {
+		email := forgotForm(c)
+		errs, err := accounts.RequestPasswordReset(c.Request().Context(), s, email)
+		if err != nil {
+			return err
+		}
+		if len(errs) > 0 {
+			return web.Render(c, http.StatusUnprocessableEntity,
+				authviews.ForgotPassword(web.NewPage(c, s, "Forgot password"), email, errs["email"]))
+		}
+		web.Flash(c, s.Sessions, "status", accounts.ForgotStatus)
+		return c.Redirect(http.StatusSeeOther, "/forgot-password")
+	}
+}
+
+// forgotForm reads the forgot-password form's normalised email.
+func forgotForm(c *echo.Context) string {
+	return accounts.NormalizeEmail(c.FormValue("email"))
+}
+
+// ShowResetPassword renders the new-password form for a link from the mail.
+func ShowResetPassword(s *services.Services) echo.HandlerFunc {
+	return func(c *echo.Context) error {
+		email := accounts.NormalizeEmail(c.QueryParam("email"))
+		return web.Render(c, http.StatusOK,
+			authviews.ResetPassword(web.NewPage(c, s, "Reset password"), c.Param("token"), email, nil))
+	}
+}
+
+// ResetPassword checks the token and sets the new password. On success it
+// sends the user to /login; it never logs them in.
+func ResetPassword(s *services.Services) echo.HandlerFunc {
+	return func(c *echo.Context) error {
+		in := resetForm(c)
+		errs, err := accounts.ResetPassword(c.Request().Context(), s, in)
+		if err != nil {
+			return err
+		}
+		if len(errs) > 0 {
+			return web.Render(c, http.StatusUnprocessableEntity,
+				authviews.ResetPassword(web.NewPage(c, s, "Reset password"), in.Token, in.Email, errs))
+		}
+		web.Flash(c, s.Sessions, "status", "Your password has been reset.")
+		return c.Redirect(http.StatusSeeOther, "/login")
+	}
+}
+
+// resetForm reads the new-password form, with the email normalised.
+func resetForm(c *echo.Context) accounts.ResetInput {
+	return accounts.ResetInput{
+		Token:                c.FormValue("token"),
+		Email:                accounts.NormalizeEmail(c.FormValue("email")),
+		Password:             c.FormValue("password"),
+		PasswordConfirmation: c.FormValue("password_confirmation"),
+	}
+}
+
+// ShowVerifyNotice renders the "check your email" page with a resend form.
+func ShowVerifyNotice(s *services.Services) echo.HandlerFunc {
+	return func(c *echo.Context) error {
+		u, _ := models.CurrentUser(c.Request().Context())
+		if u.EmailVerifiedAt != nil {
+			return c.Redirect(http.StatusSeeOther, "/dashboard")
+		}
+		return web.Render(c, http.StatusOK, authviews.VerifyEmail(web.NewPage(c, s, "Verify email")))
+	}
+}
