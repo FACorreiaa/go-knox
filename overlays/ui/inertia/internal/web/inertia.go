@@ -158,8 +158,17 @@ func PageStatus(c *echo.Context, s *services.Services, status int, component str
 // Back redirects back to the page the request came from, with errs (field
 // name to message) as props.errors on that page when there are any. The
 // redirect is a 303, which a browser and Inertia both follow with a GET.
-// "Back" is the Referer when it is on this host, "/" otherwise.
+// "Back" is the Referer when it is on this host, "/" otherwise; a form
+// handler uses BackOr to name its own page instead.
 func Back(c *echo.Context, s *services.Services, errs map[string]string) error {
+	return BackOr(c, s, errs, "/")
+}
+
+// BackOr is Back with fallback, a path on this site, in place of "/" when
+// the request has no usable Referer (a no-referrer policy, a privacy
+// extension, a proxy that rewrites Host). A form handler passes its form's
+// URL, so the errors are shown on the form, not on a page that ignores them.
+func BackOr(c *echo.Context, s *services.Services, errs map[string]string, fallback string) error {
 	r := c.Request()
 	if len(errs) > 0 {
 		ve := make(gonertia.ValidationErrors, len(errs))
@@ -169,24 +178,33 @@ func Back(c *echo.Context, s *services.Services, errs map[string]string) error {
 		r = r.WithContext(gonertia.AddValidationErrors(r.Context(), ve))
 		c.SetRequest(r)
 	}
-	s.UI.Inertia.Redirect(c.Response(), r, backURL(r), http.StatusSeeOther)
+	s.UI.Inertia.Redirect(c.Response(), r, backURL(r, fallback), http.StatusSeeOther)
 	return nil
 }
 
 // backURL returns the Referer's path and query when it points at this host,
-// and "/" otherwise, so Back never redirects off the site. A path such as
-// "//evil.example/" or "/\evil.example" is "/" too: a browser reads it as a
-// URL on another host.
-func backURL(r *http.Request) string {
+// and fallback otherwise, so Back never redirects off the site. A path such
+// as "//evil.example/" or "/\evil.example" counts as no Referer: a browser
+// reads it as a URL on another host. A fallback that is not a local path is
+// "/".
+func backURL(r *http.Request, fallback string) string {
+	if !isLocalPath(fallback) {
+		fallback = "/"
+	}
 	u, err := url.Parse(r.Referer())
 	if err != nil || u.Host != r.Host || (u.Scheme != "http" && u.Scheme != "https") {
-		return "/"
+		return fallback
 	}
-	back := u.RequestURI()
-	if !strings.HasPrefix(back, "/") || strings.HasPrefix(back, "//") || strings.HasPrefix(back, `/\`) {
-		return "/"
+	if back := u.RequestURI(); isLocalPath(back) {
+		return back
 	}
-	return back
+	return fallback
+}
+
+// isLocalPath reports whether p is a path on this site, not one a browser
+// reads as another host ("//host", "/\host").
+func isLocalPath(p string) bool {
+	return strings.HasPrefix(p, "/") && !strings.HasPrefix(p, "//") && !strings.HasPrefix(p, `/\`)
 }
 
 // Bind decodes the request body into dst through c.Bind: JSON, which Inertia

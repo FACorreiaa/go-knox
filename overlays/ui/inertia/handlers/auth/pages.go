@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/labstack/echo/v5"
@@ -18,8 +19,9 @@ import (
 
 // The POST handlers bind the request body only (web.Bind): JSON from
 // Inertia, or a plain form. A failure goes back to the form with
-// props.errors (a 303, never a 422: Inertia needs a redirect); a success
-// redirects and flashes as the Templ UI does.
+// props.errors (a 303, never a 422: Inertia needs a redirect), through
+// web.BackOr with the form's own URL for a request without a Referer; a
+// success redirects and flashes as the Templ UI does.
 
 // ShowRegister renders the registration form.
 func ShowRegister(s *services.Services) echo.HandlerFunc {
@@ -54,7 +56,7 @@ func Register(s *services.Services) echo.HandlerFunc {
 			return err
 		}
 		if len(errs) > 0 {
-			return web.Back(c, s, errs)
+			return web.BackOr(c, s, errs, "/register")
 		}
 		if err := auth.Login(ctx, s.Sessions, u, false, s.Config.SessionRememberLifetime); err != nil {
 			return err
@@ -89,7 +91,7 @@ func Login(s *services.Services) echo.HandlerFunc {
 		ctx := c.Request().Context()
 		u, err := auth.Attempt(ctx, s.DB, accounts.NormalizeEmail(in.Email), in.Password)
 		if errors.Is(err, auth.ErrInvalidCredentials) {
-			return web.Back(c, s, accounts.FormErrors{"email": accounts.FailedLogin})
+			return web.BackOr(c, s, accounts.FormErrors{"email": accounts.FailedLogin}, "/login")
 		}
 		if err != nil {
 			return err
@@ -126,7 +128,7 @@ func ForgotPassword(s *services.Services) echo.HandlerFunc {
 			return err
 		}
 		if len(errs) > 0 {
-			return web.Back(c, s, errs)
+			return web.BackOr(c, s, errs, "/forgot-password")
 		}
 		web.Flash(c, s.Sessions, "status", accounts.ForgotStatus)
 		return c.Redirect(http.StatusSeeOther, "/forgot-password")
@@ -159,9 +161,10 @@ func ResetPassword(s *services.Services) echo.HandlerFunc {
 		if err := web.Bind(c, &in); err != nil {
 			return err
 		}
+		email := accounts.NormalizeEmail(in.Email)
 		errs, err := accounts.ResetPassword(c.Request().Context(), s, accounts.ResetInput{
 			Token:                in.Token,
-			Email:                accounts.NormalizeEmail(in.Email),
+			Email:                email,
 			Password:             in.Password,
 			PasswordConfirmation: in.PasswordConfirmation,
 		})
@@ -169,11 +172,25 @@ func ResetPassword(s *services.Services) echo.HandlerFunc {
 			return err
 		}
 		if len(errs) > 0 {
-			return web.Back(c, s, errs)
+			return web.BackOr(c, s, errs, resetPage(in.Token, email))
 		}
 		web.Flash(c, s.Sessions, "status", accounts.ResetStatus)
 		return c.Redirect(http.StatusSeeOther, "/login")
 	}
+}
+
+// resetPage returns the URL of the new-password form for token and email,
+// the page a failed reset goes back to. Without a token there is no such
+// page, so it is the forgot-password form.
+func resetPage(token, email string) string {
+	if token == "" {
+		return "/forgot-password"
+	}
+	page := "/reset-password/" + url.PathEscape(token)
+	if email != "" {
+		page += "?" + url.Values{"email": {email}}.Encode()
+	}
+	return page
 }
 
 // ShowVerifyNotice renders the "check your email" page with a resend button.
@@ -188,37 +205,22 @@ func ShowVerifyNotice(s *services.Services) echo.HandlerFunc {
 }
 
 // checkbox is a boolean field such as "remember me": JSON true from
-// Inertia, or a checked HTML checkbox's "on" (also "true" or "1") from a
-// plain form. Anything else is false.
+// Inertia, or a checked HTML checkbox's "on", in a form or a JSON string.
+// Anything else is false, as in the Templ UI.
 type checkbox bool
 
 // UnmarshalParam reads a form value (echo's BindUnmarshaler).
 func (b *checkbox) UnmarshalParam(v string) error {
-	*b = checkbox(isChecked(v))
+	*b = v == "on"
 	return nil
 }
 
-// UnmarshalJSON reads a JSON bool, or a string as a form value.
+// UnmarshalJSON reads JSON true or "on".
 func (b *checkbox) UnmarshalJSON(data []byte) error {
 	var v any
 	if err := json.Unmarshal(data, &v); err != nil {
 		return err
 	}
-	switch v := v.(type) {
-	case bool:
-		*b = checkbox(v)
-	case string:
-		*b = checkbox(isChecked(v))
-	default:
-		*b = false
-	}
+	*b = v == true || v == "on"
 	return nil
-}
-
-func isChecked(v string) bool {
-	switch strings.ToLower(strings.TrimSpace(v)) {
-	case "on", "true", "1":
-		return true
-	}
-	return false
 }

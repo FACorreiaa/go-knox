@@ -2,10 +2,11 @@
 package feature_test
 
 import (
-	"fmt"
+	"context"
 	"net/http"
 	"testing"
 
+	"app/handlers/dashboard"
 	"app/tests"
 )
 
@@ -23,9 +24,18 @@ func TestInertiaDashboardProps(t *testing.T) {
 	last := send(t, s, "announcements", "notice", "two")
 
 	p := c.Inertia(http.MethodGet, "/dashboard", nil).AssertOK().AssertInertia("Dashboard")
-	want := fmt.Sprintf("/broadcast?channels=user.%d&last_event_id=%d", u.ID, last)
+	// props.stream is the URL every UI's dashboard uses (dashboard.StreamURL;
+	// the Templ page test pins its format), starting after the newest message.
+	want, err := dashboard.StreamURL(context.Background(), s, u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if p["stream"] != want {
 		t.Fatalf("props.stream = %v, want %q", p["stream"], want)
+	}
+	prefix := "/broadcast?channels=user." + itoa(u.ID) + "&last_event_id="
+	if want != prefix+itoa(last) {
+		t.Fatalf("stream %q, want %s%d", want, prefix, last)
 	}
 	user, _ := p["auth"].(map[string]any)["user"].(map[string]any)
 	if user["email"] != u.Email {

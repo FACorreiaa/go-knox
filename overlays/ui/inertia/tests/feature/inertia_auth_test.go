@@ -159,7 +159,7 @@ func assertRemembered(t *testing.T, res *tests.Response, remember bool) {
 }
 
 // remember is read as a bool: JSON true (Inertia) or a checkbox's "on" (a
-// plain form).
+// plain form, or a JSON string). Anything else is false, as in Templ.
 func TestInertiaLoginRemember(t *testing.T) {
 	cases := []struct {
 		name     string
@@ -171,6 +171,17 @@ func TestInertiaLoginRemember(t *testing.T) {
 		}, true},
 		{"json false", func(c *tests.Client, email string) *tests.Response {
 			return c.Inertia(http.MethodPost, "/login", map[string]any{"email": email, "password": "password", "remember": false})
+		}, false},
+		{"json on", func(c *tests.Client, email string) *tests.Response {
+			return c.Inertia(http.MethodPost, "/login", map[string]any{"email": email, "password": "password", "remember": "on"})
+		}, true},
+		{"json string true", func(c *tests.Client, email string) *tests.Response {
+			return c.Inertia(http.MethodPost, "/login", map[string]any{"email": email, "password": "password", "remember": "true"})
+		}, false},
+		{"form true", func(c *tests.Client, email string) *tests.Response {
+			f := loginForm(email, "password")
+			f.Set("remember", "true")
+			return c.PostForm("/login", f)
 		}, false},
 		{"form on", func(c *tests.Client, email string) *tests.Response {
 			f := loginForm(email, "password")
@@ -198,11 +209,14 @@ func TestInertiaFormPostsIgnoreQuery(t *testing.T) {
 	c, _ := inertiaClient(t)
 	u := createUser(t, verified)
 	q := url.Values{"email": {u.Email}, "password": {"password"}}.Encode()
-	c.PostForm("/login?"+q, url.Values{"remember": {"on"}})
-	c.PostForm("/login?password=password", url.Values{"email": {u.Email}})
+	// Each fails as a login with missing fields: back to the form.
+	assertRedirect(t, c.PostForm("/login?"+q, url.Values{"remember": {"on"}}), "/login")
+	assertRedirect(t, c.PostForm("/login?password=password", url.Values{"email": {u.Email}}), "/login")
+	assertRedirect(t, c.Inertia(http.MethodPost, "/login?"+q, map[string]any{"remember": true}), "/login")
 	assertRedirect(t, c.Get("/dashboard"), "/login")
 
-	c.PostForm("/forgot-password?email="+url.QueryEscape(u.Email), url.Values{"other": {"x"}})
+	assertRedirect(t, c.PostForm("/forgot-password?email="+url.QueryEscape(u.Email), url.Values{"other": {"x"}}),
+		"/forgot-password")
 	var n int
 	if err := tests.DB(t).QueryRow(context.Background(),
 		`SELECT count(*) FROM river_job WHERE kind = 'send_password_reset'`).Scan(&n); err != nil {
@@ -285,4 +299,49 @@ func TestInertiaVerifyNotice(t *testing.T) {
 	v, _ := inertiaClient(t)
 	tests.LoginAs(v, createUser(t, verified), false)
 	assertRedirect(t, v.Inertia(http.MethodGet, "/verify-email", nil), "/dashboard")
+}
+
+// A failed post without a Referer (a no-referrer policy, a privacy
+// extension) goes back to its own form, whose page shows the errors once.
+func TestInertiaFailuresWithoutReferer(t *testing.T) {
+	c, _ := inertiaClient(t)
+	u := createUser(t, func(u *models.User) { u.Email = "ada@example.com" })
+	token, err := auth.CreateResetToken(context.Background(), tests.DB(t), u.Email)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resetPage := "/reset-password/" + url.PathEscape(token) + "?email=ada%40example.com"
+
+	cases := []struct {
+		name, post, page, component, field string
+		body                               map[string]any
+	}{
+		{"login", "/login", "/login", "Auth/Login", "email",
+			map[string]any{"email": u.Email, "password": "wrong password"}},
+		{"register", "/register", "/register", "Auth/Register", "password",
+			map[string]any{"name": "Ada", "email": "new@example.com", "password": "short", "password_confirmation": "short"}},
+		{"forgot", "/forgot-password", "/forgot-password", "Auth/ForgotPassword", "email",
+			map[string]any{"email": "not-an-email"}},
+		{"reset", "/reset-password", resetPage, "Auth/ResetPassword", "password",
+			map[string]any{"token": token, "email": " Ada@Example.com ", "password": "short", "password_confirmation": "short"}},
+		{"reset without token", "/reset-password", "/forgot-password", "Auth/ForgotPassword", "email",
+			map[string]any{"token": "", "email": "ada@example.com", "password": "brand new pass", "password_confirmation": "brand new pass"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assertRedirect(t, c.Inertia(http.MethodPost, tc.post, tc.body), tc.page)
+			p := c.Inertia(http.MethodGet, tc.page, nil).AssertOK().AssertInertia(tc.component)
+			if propErrors(p)[tc.field] == nil {
+				t.Fatalf("props.errors = %v, want %s", p["errors"], tc.field)
+			}
+			p = c.Inertia(http.MethodGet, tc.page, nil).AssertOK().AssertInertia(tc.component)
+			if errs := propErrors(p); len(errs) != 0 {
+				t.Fatalf("errors shown twice: %v", errs)
+			}
+		})
+	}
+	// The reset form still works: the failed attempt did not use the token.
+	assertRedirect(t, c.Inertia(http.MethodPost, "/reset-password", map[string]any{
+		"token": token, "email": u.Email, "password": "brand new pass", "password_confirmation": "brand new pass",
+	}), "/login")
 }
