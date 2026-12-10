@@ -2,7 +2,6 @@ package feature_test
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"strconv"
 	"testing"
@@ -10,23 +9,6 @@ import (
 
 	"app/tests"
 )
-
-func TestDashboardStreamURLCarriesCursor(t *testing.T) {
-	c, s := streamClient(t, 0)
-	u := createUser(t, verified)
-	send(t, s, "announcements", "notice", "one")
-	last := send(t, s, "announcements", "notice", "two")
-	tests.LoginAs(c, u, false)
-	c.Get("/dashboard").
-		AssertOK().
-		AssertSee(`x-data="notifications"`).
-		AssertSee(fmt.Sprintf(`data-stream="/broadcast?channels=user.%d&amp;last_event_id=%d"`, u.ID, last))
-}
-
-func TestWelcomeHasNoStream(t *testing.T) {
-	c := tests.New(t)
-	c.Get("/").AssertOK().AssertDontSee("data-stream").AssertDontSee(`x-data="notifications"`)
-}
 
 // notification is the JSON payload of a "notification" event.
 type notification struct {

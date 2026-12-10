@@ -50,8 +50,11 @@ func buildUI(s *Services, versionSource []byte) UI {
 	// Parsed here, not lazily by gonertia on the first full page load: that
 	// lazy build is not safe for concurrent requests, and a broken template
 	// should fail at startup.
+	// vite reads s.Vite on each render, as the Templ layout does, so a
+	// helper swapped in after New (tests do) is the one used.
+	vite := func(entries ...string) template.HTML { return s.Vite.Tags(entries...) }
 	root := template.Must(template.New("app").
-		Funcs(template.FuncMap{"vite": s.Vite.Tags}).
+		Funcs(template.FuncMap{"vite": vite}).
 		Parse(views.AppHTML))
 	opts := []gonertia.Option{
 		gonertia.WithFlashProvider(inertiaflash.New(s.Sessions)),

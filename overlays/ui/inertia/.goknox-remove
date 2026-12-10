@@ -19,11 +19,13 @@ resources/js/app.ts
 resources/js/sse.ts
 resources/js/sse.test.ts
 
-# Feature tests of the Templ pages: they post the Templ forms and read the
-# HTML. TODO(Task 6): Inertia versions. auth_middleware_test.go,
-# dashboard_stream_test.go and verify_test.go are replaced by copies without
-# their Templ-page tests, since other test files use their helpers.
-tests/feature/welcome_test.go
-tests/feature/login_test.go
-tests/feature/register_test.go
-tests/feature/password_reset_test.go
+# Tests of the Templ pages (markup, the 422 failure pages). The shared
+# feature tests stay and run unchanged.
+tests/feature/auth_page_test.go
+tests/feature/welcome_page_test.go
+tests/feature/dashboard_page_test.go
+
+# TODO(Task 6): delete these lines. Shared, UI-neutral flows that post the
+# auth and welcome forms through the page handlers; they need the real
+# handlers, which are stubs until Task 6.
+tests/feature/flow_test.go
