@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"app/internal/accounts"
 	"app/models"
 	"app/tests"
 )
@@ -19,9 +20,9 @@ func TestLoginFailureSameForUnknownAndWrong(t *testing.T) {
 	c := tests.New(t)
 	u := createUser(t)
 	a := c.PostForm("/login", loginForm(u.Email, "wrong password")).AssertStatus(422).
-		AssertSee("These credentials do not match our records.")
+		AssertSee(accounts.FailedLogin)
 	b := c.PostForm("/login", loginForm("nobody@example.com", "wrong password")).AssertStatus(422).
-		AssertSee("These credentials do not match our records.")
+		AssertSee(accounts.FailedLogin)
 	strip := func(s string) string { return csrfValue.ReplaceAllString(s, "") }
 	// The old input differs by email only; normalise it.
 	norm := func(s, email string) string {

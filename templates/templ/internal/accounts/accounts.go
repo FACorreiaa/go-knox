@@ -21,6 +21,16 @@ import (
 // address is registered.
 const ForgotStatus = "If that email is registered, we have sent a password reset link."
 
+// WelcomeStatus is the flash shown after registering.
+const WelcomeStatus = "Welcome!"
+
+// ResetStatus is the flash shown on the login page after a password reset.
+const ResetStatus = "Your password has been reset."
+
+// FailedLogin is the error a failed login shows, for an unknown email and a
+// wrong password alike.
+const FailedLogin = "These credentials do not match our records."
+
 // FormErrors maps a field name to its first error message.
 type FormErrors map[string]string
 

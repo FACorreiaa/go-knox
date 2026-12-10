@@ -18,6 +18,7 @@ import (
 	"github.com/riverqueue/river/rivertest"
 
 	"app/events"
+	"app/internal/accounts"
 	"app/internal/auth"
 	ievents "app/internal/events"
 	"app/jobs"
@@ -62,7 +63,7 @@ func TestRegisterCreatesUserAndLogsIn(t *testing.T) {
 	// Logged in, but unverified: the dashboard sends the user to the notice,
 	// which shows the welcome flash.
 	assertRedirect(t, c.Get("/dashboard"), "/verify-email")
-	c.Get("/verify-email").AssertOK().AssertSee("Welcome!")
+	c.Get("/verify-email").AssertOK().AssertSee(accounts.WelcomeStatus)
 
 	u, err := models.FindUserByEmail(context.Background(), tests.DB(t), "ada@example.com")
 	if err != nil {
@@ -225,7 +226,7 @@ func TestResetPasswordFlow(t *testing.T) {
 		t.Fatalf("email in link = %q", email)
 	}
 	assertRedirect(t, c.PostForm("/reset-password", resetForm(token, email, "brand new pass")), "/login")
-	c.Get("/login").AssertOK().AssertSee("Your password has been reset.")
+	c.Get("/login").AssertOK().AssertSee(accounts.ResetStatus)
 
 	ctx := context.Background()
 	if _, err := auth.Attempt(ctx, tests.DB(t), u.Email, "brand new pass"); err != nil {

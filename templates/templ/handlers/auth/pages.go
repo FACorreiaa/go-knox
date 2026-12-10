@@ -38,7 +38,7 @@ func Register(s *services.Services) echo.HandlerFunc {
 		if err := auth.Login(ctx, s.Sessions, u, false, s.Config.SessionRememberLifetime); err != nil {
 			return err
 		}
-		web.Flash(c, s.Sessions, "success", "Welcome!")
+		web.Flash(c, s.Sessions, "success", accounts.WelcomeStatus)
 		return c.Redirect(http.StatusSeeOther, "/dashboard")
 	}
 }
@@ -70,7 +70,7 @@ func Login(s *services.Services) echo.HandlerFunc {
 		u, err := auth.Attempt(ctx, s.DB, in.Email, in.Password)
 		if errors.Is(err, auth.ErrInvalidCredentials) {
 			return web.Render(c, http.StatusUnprocessableEntity,
-				authviews.Login(web.NewPage(c, s, "Log in"), in.Email, "These credentials do not match our records."))
+				authviews.Login(web.NewPage(c, s, "Log in"), in.Email, accounts.FailedLogin))
 		}
 		if err != nil {
 			return err
@@ -149,7 +149,7 @@ func ResetPassword(s *services.Services) echo.HandlerFunc {
 			return web.Render(c, http.StatusUnprocessableEntity,
 				authviews.ResetPassword(web.NewPage(c, s, "Reset password"), in.Token, in.Email, errs))
 		}
-		web.Flash(c, s.Sessions, "status", "Your password has been reset.")
+		web.Flash(c, s.Sessions, "status", accounts.ResetStatus)
 		return c.Redirect(http.StatusSeeOther, "/login")
 	}
 }
