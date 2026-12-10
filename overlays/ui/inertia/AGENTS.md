@@ -16,7 +16,7 @@ Echo v5 routes and handlers on the server, React 19 pages in the browser, joined
 - `workflows/` — DBOS workflows; `register.go` is the one list; names in `names.go`.
 - `commands/` — CLI commands and `commands.Schedule` (periodic jobs).
 - `database/` — `migrations/` (goose SQL), `seeders/` (`seeders.All`), `factories/`.
-- `internal/` — `web` (the Inertia wrapper and page rendering, flash, session, rate limits, error handler), `inertiaflash` (Inertia's flash and validation errors in the session), `accounts` (register, password reset and their validation, shared by every UI), `auth` (login, guards, tokens), `mail` (mailers), `signed` (signed URLs), `vite` (asset tags), `quotes`, `events` (dispatcher), `broadcast` (publish, hub, SSE).
+- `internal/` — `web` (the Inertia wrapper and `web.Page`, flash, session, rate limits, error handler), `inertiaflash` (Inertia's flash and validation errors in the session), `accounts` (register, password reset and their validation, shared by every UI), `auth` (login, guards, tokens), `mail` (mailers), `signed` (signed URLs), `vite` (asset tags), `quotes`, `events` (dispatcher), `broadcast` (publish, hub, SSE).
 - `policies/` — authorization rules (`policies.ErrForbidden` renders as 403).
 - `views/mail/` — templ templates for outgoing mail. `*_templ.go` is generated and gitignored.
 - `tests/` — helpers (`tests.New`, `tests.DB`) and `tests/feature/` HTTP tests.
