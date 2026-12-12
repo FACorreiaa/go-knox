@@ -33,29 +33,35 @@ func TestHuhPrompterAll(t *testing.T) {
 		dir,       // dir
 		"",        // module: keep the pre-fill
 		"My Shop", // name
-		"2",       // ui: inertia, rejected inline
-		"1",       // ui: templ
-		"",        // proxy: keep caddy
+		"2",       // ui: inertia
+		"2",       // proxy: nginx, rejected inline
+		"1",       // proxy: caddy
 		"",        // deploy: keep hetzner
 		"y",       // confirm
 	)
 	if err != nil {
 		t.Fatalf("prompt: %v\n%s", err, out)
 	}
-	want := generate.Options{Dir: dir, Module: "shop", AppName: "My Shop", UI: "templ", Proxy: "caddy", Deploy: "hetzner"}
+	want := generate.Options{Dir: dir, Module: "shop", AppName: "My Shop", UI: "inertia", Proxy: "caddy", Deploy: "hetzner"}
 	if opts != want {
 		t.Fatalf("got %+v, want %+v", opts, want)
 	}
 	for _, s := range []string{
-		"inertia (phase 3)", "nginx (phase 4)", "k8s (phase 4)", "aws (phase 4)", "cloudflare (phase 4)",
-		`ui "inertia" arrives in phase 3`,
+		"inertia", "nginx (phase 4)", "k8s (phase 4)", "aws (phase 4)", "cloudflare (phase 4)",
+		`proxy "nginx" arrives in phase 4`,
 		"Go module path [shop]", // module pre-fill shown
 		"App name [shop]",       // name pre-fill shown
 		"Create " + dir + "?",
-		"module: shop", "name: My Shop", "ui: templ", "proxy: caddy", "deploy: hetzner",
+		"module: shop", "name: My Shop", "ui: inertia", "proxy: caddy", "deploy: hetzner",
 	} {
 		if !strings.Contains(out, s) {
 			t.Errorf("output lacks %q:\n%s", s, out)
+		}
+	}
+	// inertia ships: it is listed without a phase and accepted.
+	for _, s := range []string{"phase 3", `ui "inertia"`} {
+		if strings.Contains(out, s) {
+			t.Errorf("output still has %q:\n%s", s, out)
 		}
 	}
 }

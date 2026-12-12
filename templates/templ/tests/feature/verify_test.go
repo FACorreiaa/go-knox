@@ -5,8 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"net/url"
-	"regexp"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -19,81 +17,6 @@ import (
 	"app/models"
 	"app/tests"
 )
-
-var verifyLink = regexp.MustCompile(`https?://[^\s"<]+/verify-email/[^\s"<]+`)
-
-// registerAndLink registers Ada, runs the jobs and the onboarding workflow
-// until the verification mail is sent, and returns the path and query of the
-// link in the mail.
-func registerAndLink(t *testing.T, c *tests.Client) string {
-	t.Helper()
-	registerAndDrain(t, c)
-	sent := c.Mail().Sent()
-	if len(sent) != 1 {
-		t.Fatalf("sent %d messages, want 1", len(sent))
-	}
-	raw := verifyLink.FindString(sent[0].Text)
-	if raw == "" {
-		t.Fatalf("no link in %q", sent[0].Text)
-	}
-	u, err := url.Parse(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return u.RequestURI()
-}
-
-func TestRegisterSendsVerificationMail(t *testing.T) {
-	c := tests.New(t)
-	registerAndDrain(t, c)
-	sent := c.Mail().Sent()
-	if len(sent) != 1 {
-		t.Fatalf("sent %d messages, want 1", len(sent))
-	}
-	m := sent[0]
-	if m.To != "ada@example.com" || m.Subject != "Verify your email address" {
-		t.Fatalf("to=%q subject=%q", m.To, m.Subject)
-	}
-	for name, body := range map[string]string{"text": m.Text, "html": m.HTML} {
-		if !strings.Contains(body, "/verify-email/") {
-			t.Errorf("%s lacks a /verify-email/ link: %s", name, body)
-		}
-	}
-}
-
-func TestVerifyLinkMarksVerified(t *testing.T) {
-	c := tests.New(t)
-	db := tests.DB(t) // before registerAndLink; see registerAndDrain
-	link := registerAndLink(t, c)
-	assertRedirect(t, c.Get(link), "/dashboard")
-	u, err := models.FindUserByEmail(context.Background(), db, "ada@example.com")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if u.EmailVerifiedAt == nil {
-		t.Fatal("email_verified_at is null")
-	}
-	c.Get("/dashboard").AssertOK().AssertSee("Email verified.")
-	// A second visit is a harmless redirect.
-	assertRedirect(t, c.Get(link), "/dashboard")
-}
-
-func TestVerifyLinkSurvivesLoginDetour(t *testing.T) {
-	c := tests.New(t)
-	db := tests.DB(t) // before registerAndLink; see registerAndDrain
-	link := registerAndLink(t, c)
-	assertRedirect(t, c.PostForm("/logout", url.Values{}), "/")
-	assertRedirect(t, c.Get(link), "/login")
-	assertRedirect(t, c.PostForm("/login", loginForm("ada@example.com", "correct horse")), link)
-	assertRedirect(t, c.Get(link), "/dashboard")
-	u, err := models.FindUserByEmail(context.Background(), db, "ada@example.com")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if u.EmailVerifiedAt == nil {
-		t.Fatal("not verified")
-	}
-}
 
 func emailHash(email string) string {
 	sum := sha256.Sum256([]byte(strings.ToLower(email)))
@@ -163,7 +86,7 @@ func TestDashboardRequiresVerified(t *testing.T) {
 	c := tests.New(t)
 	tests.LoginAs(c, createUser(t), false)
 	assertRedirect(t, c.Get("/dashboard"), "/verify-email")
-	c.Get("/verify-email").AssertOK().AssertSee("Resend verification email")
+	c.Get("/verify-email").AssertOK()
 }
 
 func TestVerifyNoticeRedirectsVerifiedUser(t *testing.T) {
@@ -185,5 +108,3 @@ func TestResendEnqueuesAndThrottles(t *testing.T) {
 		[]rivertest.ExpectedJob{{Args: &jobs.SendVerificationEmailArgs{UserID: u.ID}}, {Args: &jobs.SendVerificationEmailArgs{UserID: u.ID}}, {Args: &jobs.SendVerificationEmailArgs{UserID: u.ID}}, {Args: &jobs.SendVerificationEmailArgs{UserID: u.ID}}, {Args: &jobs.SendVerificationEmailArgs{UserID: u.ID}}, {Args: &jobs.SendVerificationEmailArgs{UserID: u.ID}}})
 	c.PostForm("/email/verification-notification", url.Values{}).AssertStatus(429)
 }
-
-func itoa(n int64) string { return strconv.FormatInt(n, 10) }

@@ -1,0 +1,4 @@
+# make inertia-ref output (the materialised Inertia app). Anchored on purpose:
+# an unanchored build/ would also hide overlays/ui/inertia/public/build/ from
+# git, and make pack (git-tracked files only) would drop it silently.
+/build/

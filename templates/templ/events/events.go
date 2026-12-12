@@ -3,12 +3,11 @@
 package events
 
 import (
-	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
 	"strconv"
-	"strings"
 	"time"
-
-	"app/views/components"
 )
 
 // UserRegistered is dispatched once a new user row has been created.
@@ -28,11 +27,19 @@ func (e NotificationSent) BroadcastOn() []string {
 	return []string{"user." + strconv.FormatInt(e.UserID, 10)}
 }
 
-// BroadcastAs renders the notification fragment htmx swaps into the list.
+// BroadcastAs sends the notification as JSON. The id is random per
+// notification, so a client can drop one it already has when a reconnect
+// replays it.
 func (e NotificationSent) BroadcastAs() (string, string, error) {
-	var b strings.Builder
-	if err := components.Notification(e.Message, time.Now()).Render(context.Background(), &b); err != nil {
+	id := make([]byte, 16)
+	_, _ = rand.Read(id) // never fails (crypto/rand.Read)
+	b, err := json.Marshal(struct {
+		ID      string `json:"id"`
+		Message string `json:"message"`
+		At      string `json:"at"`
+	}{hex.EncodeToString(id), e.Message, time.Now().UTC().Format(time.RFC3339)})
+	if err != nil {
 		return "", "", err
 	}
-	return "notification", b.String(), nil
+	return "notification", string(b), nil
 }

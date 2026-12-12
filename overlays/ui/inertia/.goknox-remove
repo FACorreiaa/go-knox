@@ -1,0 +1,28 @@
+# Paths of the Templ app the Inertia UI deletes, applied before this overlay's
+# files are copied. A file the overlay also ships (handlers, error page) is
+# deleted and then replaced.
+
+# Templ rendering and page views. views/mail stays: mails are still Templ.
+internal/web/render.go
+views/layouts
+views/pages
+views/auth
+views/components
+
+# Page handlers (the overlay ships the Inertia ones).
+handlers/auth/pages.go
+handlers/dashboard/page.go
+handlers/welcome
+
+# The Templ app's browser entry and its Alpine glue (the notification list).
+# React replaces them. The UI-neutral modules stay and the React pages use
+# them: resources/js/sse.ts (openStream) and resources/js/notifications.ts
+# (Notification, parseNotification, prependUnique), with their tests.
+resources/js/app.ts
+resources/js/alpine
+
+# Tests of the Templ pages (markup, the 422 failure pages). The shared
+# feature tests stay and run unchanged.
+tests/feature/auth_page_test.go
+tests/feature/welcome_page_test.go
+tests/feature/dashboard_page_test.go

@@ -1,44 +1,70 @@
 package feature_test
 
 import (
-	"fmt"
+	"encoding/json"
 	"net/http"
 	"strconv"
-	"strings"
 	"testing"
+	"time"
 
 	"app/tests"
 )
 
-func TestDashboardStreamURLCarriesCursor(t *testing.T) {
-	c, s := streamClient(t, 0)
-	u := createUser(t, verified)
-	send(t, s, "announcements", "notice", "one")
-	last := send(t, s, "announcements", "notice", "two")
-	tests.LoginAs(c, u, false)
-	c.Get("/dashboard").
-		AssertOK().
-		AssertSee(`hx-ext="sse"`).
-		AssertSee(fmt.Sprintf(`sse-connect="/broadcast?channels=user.%d&amp;last_event_id=%d"`, u.ID, last))
+// notification is the JSON payload of a "notification" event.
+type notification struct {
+	ID      string `json:"id"`
+	Message string `json:"message"`
+	At      string `json:"at"`
 }
 
-func TestWelcomeHasNoStream(t *testing.T) {
-	c := tests.New(t)
-	c.Get("/").AssertOK().AssertDontSee("sse-connect")
+func parseNotification(t *testing.T, ev tests.Event) notification {
+	t.Helper()
+	if ev.Event != "notification" {
+		t.Fatalf("event = %q, want notification", ev.Event)
+	}
+	var n notification
+	if err := json.Unmarshal([]byte(ev.Data), &n); err != nil {
+		t.Fatalf("data %q is not JSON: %v", ev.Data, err)
+	}
+	return n
 }
 
-func TestNotifyBroadcastsToOwnChannel(t *testing.T) {
+func TestNotificationBroadcastIsJSON(t *testing.T) {
 	c, _ := streamClient(t, 0)
 	u := createUser(t, verified)
 	tests.LoginAs(c, u, false)
 	st := c.Stream("/broadcast?channels=user." + strconv.FormatInt(u.ID, 10))
 	c.PostForm("/dashboard/notify", nil).AssertStatus(http.StatusNoContent)
-	ev := nextEvent(t, st)
-	if ev.Event != "notification" {
-		t.Fatalf("event = %q, want notification", ev.Event)
+	n := parseNotification(t, nextEvent(t, st))
+	if n.ID == "" {
+		t.Errorf("id is empty: %+v", n)
 	}
-	if !strings.Contains(ev.Data, "Test notification") {
-		t.Fatalf("data = %q", ev.Data)
+	if n.Message != "Test notification" {
+		t.Errorf("message = %q, want Test notification", n.Message)
+	}
+	if _, err := time.Parse(time.RFC3339, n.At); err != nil {
+		t.Errorf("at %q is not RFC 3339: %v", n.At, err)
+	}
+}
+
+// Replay sends the stored payload as sent, so a client can de-duplicate a
+// replayed notification by its id; two notifications have different ids.
+func TestNotificationReplayKeepsID(t *testing.T) {
+	c, _ := streamClient(t, 0)
+	u := createUser(t, verified)
+	tests.LoginAs(c, u, false)
+	path := "/broadcast?channels=user." + strconv.FormatInt(u.ID, 10)
+	live := c.Stream(path)
+	c.PostForm("/dashboard/notify", nil).AssertStatus(http.StatusNoContent)
+	c.PostForm("/dashboard/notify", nil).AssertStatus(http.StatusNoContent)
+	first := parseNotification(t, nextEvent(t, live))
+	second := parseNotification(t, nextEvent(t, live))
+	if first.ID == second.ID {
+		t.Fatalf("two notifications share id %q", first.ID)
+	}
+	replay := c.Stream(path + "&last_event_id=0")
+	if got := parseNotification(t, nextEvent(t, replay)); got != first {
+		t.Fatalf("replayed %+v, want %+v", got, first)
 	}
 }
 
@@ -60,4 +86,7 @@ func TestNotifyRequiresAuth(t *testing.T) {
 	c := tests.New(t)
 	res := c.PostForm("/dashboard/notify", nil)
 	assertRedirect(t, res, "/login")
+	// A script asking for JSON (Inertia's useHttp does) gets a 401 instead,
+	// so an expired session cannot look like a sent notification.
+	c.PostJSON("/dashboard/notify", map[string]any{}).AssertStatus(http.StatusUnauthorized)
 }

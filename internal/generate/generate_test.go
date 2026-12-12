@@ -191,8 +191,14 @@ func TestRunIntoEmptyDirFailureLeavesItEmpty(t *testing.T) {
 // Generates from the embedded archives (so it also fails on stale archives;
 // run make pack) and checks every place the app's identity is written.
 func TestRunRealAssets(t *testing.T) {
+	for _, ui := range []string{"templ", "inertia"} {
+		t.Run(ui, func(t *testing.T) { testRunRealAssets(t, ui) })
+	}
+}
+
+func testRunRealAssets(t *testing.T, ui string) {
 	target := filepath.Join(t.TempDir(), "shop")
-	o := Options{Dir: target, Module: "example.com/shop", AppName: `My "Shop"`}
+	o := Options{Dir: target, Module: "example.com/shop", AppName: `My "Shop"`, UI: ui}
 	if err := runFrom(o, assets.Templ, assets.Overlays, &bytes.Buffer{}); err != nil {
 		t.Fatal(err)
 	}
@@ -257,6 +263,26 @@ func TestRunRealAssets(t *testing.T) {
 	for _, p := range []string{"Caddyfile", "compose.caddy.yaml", "deploy/README.md"} {
 		read(p)
 	}
+
+	// Each UI's own entry point, and none of the other's.
+	has := func(p string) bool {
+		_, err := os.Stat(filepath.Join(target, filepath.FromSlash(p)))
+		return err == nil
+	}
+	want, gone := []string{"views/pages", "resources/js/app.ts"}, []string{"views/app.html", "resources/js/app.tsx"}
+	if ui == "inertia" {
+		want, gone = gone, want
+	}
+	for _, p := range want {
+		if !has(p) {
+			t.Errorf("%s missing", p)
+		}
+	}
+	for _, p := range append(gone, ".goknox-remove") {
+		if has(p) {
+			t.Errorf("%s should not be generated", p)
+		}
+	}
 }
 
 // moveEntries rolls back what it already moved when a later rename fails.
@@ -271,5 +297,147 @@ func TestMoveEntriesRollsBack(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dst, "b", "keep")); err != nil {
 		t.Errorf("pre-existing entry touched: %v", err)
+	}
+}
+
+// devOpts are options for a ui overlay that CheckUI does not accept, such as
+// the fixture overlay "x" (as the materialise tool uses them): the UI check is
+// bypassed.
+func devOpts(dir, ui string) Options {
+	return Options{Dir: dir, Module: "example.com/shop", UI: ui, devUI: true}
+}
+
+func readFile(t *testing.T, p string) string {
+	t.Helper()
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestOverlayPrefixes(t *testing.T) {
+	for _, tc := range []struct {
+		ui   string
+		want []string
+	}{
+		{"templ", []string{"proxy/caddy/", "deploy/hetzner/"}},
+		{"inertia", []string{"ui/inertia/", "proxy/caddy/", "deploy/hetzner/"}},
+	} {
+		got := overlayPrefixes(Options{UI: tc.ui, Proxy: "caddy", Deploy: "hetzner"})
+		if strings.Join(got, " ") != strings.Join(tc.want, " ") {
+			t.Errorf("ui %s: got %q, want %q", tc.ui, got, tc.want)
+		}
+	}
+}
+
+func TestOverlayOrderLaterWins(t *testing.T) {
+	templ := archive(t, map[string]string{
+		"go.mod":    "module app\n",
+		"README.md": "base readme\n",
+		"a.go":      "package app\n\n// base\n",
+	})
+	overlays := archive(t, map[string]string{
+		"ui/x/README.md":           "ui readme\n",
+		"ui/x/a.go":                "package app\n\n// ui\n",
+		"deploy/hetzner/README.md": "deploy readme\n",
+	})
+	target := filepath.Join(t.TempDir(), "shop")
+	if err := runFrom(devOpts(target, "x"), templ, overlays, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := readFile(t, filepath.Join(target, "README.md")); got != "deploy readme\n" {
+		t.Errorf("README.md = %q, want deploy's", got)
+	}
+	if got := readFile(t, filepath.Join(target, "a.go")); got != "package app\n\n// ui\n" {
+		t.Errorf("a.go = %q, want ui's", got)
+	}
+}
+
+func TestOverlayRemoveManifest(t *testing.T) {
+	templ := archive(t, map[string]string{
+		"go.mod":              "module app\n",
+		"old.go":              "package app\n",
+		"keep.go":             "package app\n",
+		"views/pages/home.go": "package pages\n",
+		"views/mail/mail.go":  "package mail\n",
+	})
+	t.Run("removes", func(t *testing.T) {
+		overlays := archive(t, map[string]string{
+			"ui/x/.goknox-remove": "# templ-only files\nviews/pages\n\n  old.go   # trailing comment\n",
+			"ui/x/new.go":         "package app\n",
+		})
+		target := filepath.Join(t.TempDir(), "shop")
+		if err := runFrom(devOpts(target, "x"), templ, overlays, &bytes.Buffer{}); err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range []string{"views/pages", "old.go", ".goknox-remove"} {
+			if _, err := os.Stat(filepath.Join(target, filepath.FromSlash(p))); !os.IsNotExist(err) {
+				t.Errorf("%s: want removed/absent, got %v", p, err)
+			}
+		}
+		for _, p := range []string{"keep.go", "new.go", "views/mail/mail.go"} {
+			if _, err := os.Stat(filepath.Join(target, filepath.FromSlash(p))); err != nil {
+				t.Errorf("%s: %v", p, err)
+			}
+		}
+	})
+	for _, tc := range []struct{ name, manifest, want string }{
+		{"missing", "views/nope\n", "overlay ui/x: remove views/nope: not found"},
+		{"escape", "../x\n", "overlay ui/x: remove ../x: unsafe path"},
+		{"absolute", "/etc\n", "overlay ui/x: remove /etc: unsafe path"},
+		{"dot", "./\n", "overlay ui/x: remove ./: unsafe path"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			overlays := archive(t, map[string]string{"ui/x/.goknox-remove": tc.manifest})
+			parent := t.TempDir()
+			target := filepath.Join(parent, "shop")
+			err := runFrom(devOpts(target, "x"), templ, overlays, &bytes.Buffer{})
+			if err == nil || err.Error() != tc.want {
+				t.Fatalf("got %v, want %q", err, tc.want)
+			}
+			if sib, _ := os.ReadDir(parent); len(sib) != 0 {
+				t.Fatalf("left behind: %v", sib)
+			}
+		})
+	}
+}
+
+func TestRewriteAfterOverlays(t *testing.T) {
+	templ := archive(t, map[string]string{"go.mod": "module app\n"})
+	overlays := archive(t, map[string]string{
+		"ui/x/web/page.go":      "package web\n\nimport (\n\t\"app/services\"\n)\n",
+		"ui/x/views/m.templ":    "package views\n\nimport \"app/models\"\n",
+		"ui/x/package.json":     "{\n  \"name\": \"app\"\n}\n",
+		"deploy/hetzner/x.go":   "package x\n\nimport \"app\"\n",
+		"proxy/caddy/Caddyfile": "c\n",
+	})
+	target := filepath.Join(t.TempDir(), "shop")
+	if err := runFrom(devOpts(target, "x"), templ, overlays, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	for p, want := range map[string]string{
+		"web/page.go":   `"example.com/shop/services"`,
+		"views/m.templ": `"example.com/shop/models"`,
+		"x.go":          `import "example.com/shop"`,
+		"package.json":  `"name": "shop"`,
+	} {
+		if got := readFile(t, filepath.Join(target, filepath.FromSlash(p))); !strings.Contains(got, want) {
+			t.Errorf("%s = %q, want it to contain %s", p, got, want)
+		}
+	}
+}
+
+// The dev UI bypass still requires the UI to be a single path segment.
+func TestDevUIMustBeSegment(t *testing.T) {
+	for _, ui := range []string{"a/b", "..", "."} {
+		o := devOpts(filepath.Join(t.TempDir(), "shop"), ui)
+		if err := o.Validate(); err == nil {
+			t.Errorf("ui %q accepted", ui)
+		}
+	}
+	o := Options{Dir: filepath.Join(t.TempDir(), "shop"), UI: "vue"}
+	if err := o.Validate(); err == nil || !strings.Contains(err.Error(), "unknown ui") {
+		t.Errorf("CheckUI must still gate an unknown ui without the bypass: %v", err)
 	}
 }

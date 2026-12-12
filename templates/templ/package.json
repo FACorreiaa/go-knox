@@ -9,12 +9,12 @@
     "dev:vite": "vp dev",
     "build": "vp build",
     "types:check": "tsc --noEmit",
-    "check": "vp check"
+    "check": "vp check",
+    "test": "vp test run"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4",
     "alpinejs": "^3",
-    "htmx-ext-sse": "2.2.4",
     "htmx.org": "^2",
     "tailwindcss": "^4",
     "typescript": "^5",

@@ -21,6 +21,28 @@ func Run(opts Options) error {
 	return runFrom(opts, assets.Templ, assets.Overlays, os.Stdout)
 }
 
+// RunArchives generates from the given template and overlay archives instead
+// of the embedded ones. It is the entry point of the internal/materialize dev
+// tool and bypasses CheckUI (see Options.devUI), so a ui overlay that the CLI
+// does not offer yet (a new one in development, or a test fixture) can be
+// generated; the UI must still be a single path segment. Every other option
+// is validated as by Run.
+func RunArchives(opts Options, templ, overlays []byte, out io.Writer) error {
+	opts.devUI = true
+	return runFrom(opts, templ, overlays, out)
+}
+
+// overlayPrefixes lists the overlay archive prefixes runFrom applies, in
+// order: ui (none for templ, which is the base), then proxy, then deploy.
+// This is the one place the order lives.
+func overlayPrefixes(o Options) []string {
+	var p []string
+	if o.UI != "templ" {
+		p = append(p, "ui/"+o.UI+"/")
+	}
+	return append(p, "proxy/"+o.Proxy+"/", "deploy/"+o.Deploy+"/")
+}
+
 // runFrom is the testable core of Run: archives are passed in and the
 // next-steps text goes to out.
 func runFrom(o Options, templ, overlays []byte, out io.Writer) (err error) {
@@ -63,13 +85,19 @@ func runFrom(o Options, templ, overlays []byte, out io.Writer) (err error) {
 	if err = extract(templ, tmp, ""); err != nil {
 		return fmt.Errorf("unpack template: %w", err)
 	}
-	if err = rewriteTree(tmp, o); err != nil {
-		return fmt.Errorf("rewrite template: %w", err)
-	}
-	for _, prefix := range []string{"proxy/" + o.Proxy + "/", "deploy/" + o.Deploy + "/"} {
+	// Each overlay first deletes what its remove manifest lists, then adds its
+	// files; a later overlay wins on a file both write.
+	for _, prefix := range overlayPrefixes(o) {
+		if err = applyRemoveManifest(overlays, tmp, prefix); err != nil {
+			return err
+		}
 		if err = extract(overlays, tmp, prefix); err != nil {
 			return fmt.Errorf("apply overlay %s: %w", strings.TrimSuffix(prefix, "/"), err)
 		}
+	}
+	// Rewrite last, so overlay files get the module and app name too.
+	if err = rewriteTree(tmp, o); err != nil {
+		return fmt.Errorf("rewrite project: %w", err)
 	}
 
 	if emptyDir {
@@ -155,7 +183,7 @@ func extract(archive []byte, dst, prefix string) error {
 			}
 			rel = strings.TrimPrefix(rel, prefix)
 		}
-		if rel == "." {
+		if rel == "." || prefix != "" && rel == removeManifest {
 			continue
 		}
 		full := filepath.Join(dst, filepath.FromSlash(rel))
@@ -183,7 +211,8 @@ func extract(archive []byte, dst, prefix string) error {
 	}
 }
 
-// rewriteTree applies the module/app-name rewrites to the unpacked template.
+// rewriteTree applies the module/app-name rewrites to the assembled project
+// (template plus overlays).
 func rewriteTree(root string, o Options) error {
 	return filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {

@@ -85,20 +85,38 @@ func script(src string) string {
 
 func isCSS(p string) bool { return strings.HasSuffix(p, ".css") }
 
-// Tags returns the tags for entries. It never panics; with neither a hot file
-// nor a manifest it returns "" and logs one warning.
+// tagWriter writes each asset URL's tag once: a CSS file a JS entry imports
+// may also be passed as an entry of its own.
+type tagWriter struct {
+	sb   strings.Builder
+	seen map[string]bool
+}
+
+func (w *tagWriter) add(url string) {
+	if w.seen[url] {
+		return
+	}
+	if w.seen == nil {
+		w.seen = map[string]bool{}
+	}
+	w.seen[url] = true
+	if isCSS(url) {
+		w.sb.WriteString(link(url))
+	} else {
+		w.sb.WriteString(script(url))
+	}
+}
+
+// Tags returns the tags for entries, each URL once. It never panics; with
+// neither a hot file nor a manifest it returns "" and logs one warning.
 func (v *Vite) Tags(entries ...string) template.HTML {
-	var sb strings.Builder
+	var w tagWriter
 	if hot, ok := v.hotURL(); ok {
-		sb.WriteString(script(hot + "/@vite/client"))
+		w.add(hot + "/@vite/client")
 		for _, e := range entries {
-			if isCSS(e) {
-				sb.WriteString(link(hot + "/" + e))
-			} else {
-				sb.WriteString(script(hot + "/" + e))
-			}
+			w.add(hot + "/" + e)
 		}
-		return template.HTML(sb.String()) //nolint:gosec // attributes escaped
+		return template.HTML(w.sb.String()) //nolint:gosec // attributes escaped
 	}
 	m, ok := v.loadManifest()
 	if !ok {
@@ -112,15 +130,11 @@ func (v *Vite) Tags(entries ...string) template.HTML {
 			continue
 		}
 		for _, c := range ent.CSS {
-			sb.WriteString(link("/build/" + c))
+			w.add("/build/" + c)
 		}
-		switch {
-		case ent.File == "":
-		case isCSS(ent.File):
-			sb.WriteString(link("/build/" + ent.File))
-		default:
-			sb.WriteString(script("/build/" + ent.File))
+		if ent.File != "" {
+			w.add("/build/" + ent.File)
 		}
 	}
-	return template.HTML(sb.String()) //nolint:gosec // attributes escaped
+	return template.HTML(w.sb.String()) //nolint:gosec // attributes escaped
 }

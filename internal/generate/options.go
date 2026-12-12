@@ -4,6 +4,7 @@ package generate
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"golang.org/x/mod/module"
 )
@@ -11,6 +12,14 @@ import (
 // Options configures a generation run.
 type Options struct {
 	Dir, Module, AppName, UI, Proxy, Deploy string
+
+	// devUI skips CheckUI so that a ui overlay the CLI does not offer yet (a
+	// new ui while it is being built, or a test fixture) can be generated.
+	// Only RunArchives (the dev entry point used by internal/materialize) and
+	// tests set it; the CLI cannot. The UI must still be a single path
+	// segment, and the caller is responsible for the overlay existing: a ui
+	// with no entries in the archive adds nothing.
+	devUI bool
 }
 
 // Validate fills defaults and rejects unsupported or malformed values.
@@ -38,7 +47,11 @@ func (o *Options) Validate() error {
 		o.Deploy = "hetzner"
 	}
 
-	if err := CheckUI(o.UI); err != nil {
+	if o.devUI {
+		if err := checkSegment("ui", o.UI); err != nil {
+			return err
+		}
+	} else if err := CheckUI(o.UI); err != nil {
 		return err
 	}
 	if err := CheckProxy(o.Proxy); err != nil {
@@ -71,13 +84,20 @@ func DirName(dir string) (string, error) {
 // CheckUI reports why v is not a usable ui choice, or nil.
 func CheckUI(v string) error {
 	switch v {
-	case "templ":
+	case "templ", "inertia":
 		return nil
-	case "inertia":
-		return fmt.Errorf("ui %q arrives in phase 3", v)
 	default:
 		return fmt.Errorf("unknown ui %q", v)
 	}
+}
+
+// checkSegment rejects a value that is not a single, plain path segment, as
+// it names an overlay directory.
+func checkSegment(kind, v string) error {
+	if v == "" || v == "." || v == ".." || strings.ContainsAny(v, `/\`) {
+		return fmt.Errorf("invalid %s %q", kind, v)
+	}
+	return nil
 }
 
 // CheckProxy reports why v is not a usable proxy choice, or nil.

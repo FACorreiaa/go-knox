@@ -13,7 +13,7 @@ import (
 	"github.com/FACorreiaa/go-knox/internal/generate"
 )
 
-const usage = `usage: goknox new <dir> [--module m] [--name n] [--ui templ] [--proxy caddy] [--deploy hetzner] [-y]
+const usage = `usage: goknox new <dir> [--module m] [--name n] [--ui templ|inertia] [--proxy caddy] [--deploy hetzner] [-y]
 `
 
 // stderr is where run reports errors and usage; tests swap it.
@@ -67,7 +67,7 @@ func run(args []string, p prompter, tty bool) int {
 	var yes bool
 	fs.StringVar(&opts.Module, "module", "", "Go module path (default: directory name)")
 	fs.StringVar(&opts.AppName, "name", "", "application name (default: directory name)")
-	fs.StringVar(&opts.UI, "ui", "templ", "UI stack")
+	fs.StringVar(&opts.UI, "ui", "templ", "UI stack: templ (templ, htmx, Alpine) or inertia (Inertia, React)")
 	fs.StringVar(&opts.Proxy, "proxy", "caddy", "reverse proxy")
 	fs.StringVar(&opts.Deploy, "deploy", "hetzner", "deploy target")
 	fs.BoolVar(&yes, "yes", false, "do not prompt; use defaults for options not given")

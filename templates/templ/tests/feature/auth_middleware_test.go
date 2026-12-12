@@ -8,7 +8,6 @@ import (
 
 	"github.com/labstack/echo/v5"
 
-	"app/database/factories"
 	"app/internal/auth"
 	"app/models"
 	"app/services"
@@ -49,28 +48,6 @@ func authClient(t *testing.T) *tests.Client {
 		return c.NoContent(http.StatusNoContent)
 	})
 	return c
-}
-
-func createUser(t *testing.T, overrides ...func(*models.User)) *models.User {
-	t.Helper()
-	u, err := factories.CreateUser(context.Background(), tests.DB(t), overrides...)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return u
-}
-
-func verified(u *models.User) {
-	now := time.Now()
-	u.EmailVerifiedAt = &now
-}
-
-func assertRedirect(t *testing.T, r *tests.Response, to string) {
-	t.Helper()
-	r.AssertStatus(http.StatusSeeOther)
-	if loc := r.Header.Get("Location"); loc != to {
-		t.Fatalf("Location = %q, want %q", loc, to)
-	}
 }
 
 func TestRequireAuthRedirectsGuestAndRemembersQuery(t *testing.T) {
@@ -228,20 +205,4 @@ func TestLogoutExpiresCookieAndDeletesSession(t *testing.T) {
 		t.Fatal("session row still exists after logout")
 	}
 	assertRedirect(t, c.Get("/test/private"), "/login")
-}
-
-func TestLayoutNavShowsGuestLinksOrUser(t *testing.T) {
-	c := authClient(t)
-	c.Get("/").AssertOK().
-		AssertSee(`href="/login"`).
-		AssertSee(`href="/register"`).
-		AssertDontSee(`action="/logout"`)
-
-	u := createUser(t)
-	tests.LoginAs(c, u, false)
-	c.Get("/").AssertOK().
-		AssertSee(u.Name).
-		AssertSee(`action="/logout"`).
-		AssertSee(`name="_csrf"`).
-		AssertDontSee(`href="/register"`)
 }

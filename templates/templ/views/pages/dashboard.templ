@@ -12,7 +12,16 @@ templ Dashboard(p layouts.Page) {
 			<div>
 				<button type="button" hx-post="/dashboard/notify" hx-swap="none" class="rounded-md bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white shadow-sm hover:bg-indigo-500">Send test notification</button>
 			</div>
-			<ul id="notifications" sse-swap="notification" hx-swap="afterbegin" class="flex flex-col gap-2"></ul>
+			if p.Stream != "" {
+				<ul id="notifications" x-data="notifications" data-stream={ p.Stream } class="flex flex-col gap-2">
+					<template x-for="n in items" x-bind:key="n.id">
+						<li class="rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm text-indigo-900">
+							<span class="font-medium" x-text="n.message"></span>
+							<span class="ml-2 text-indigo-600" x-text="time(n)"></span>
+						</li>
+					</template>
+				</ul>
+			}
 		</main>
 	}
 }

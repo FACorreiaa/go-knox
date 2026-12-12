@@ -1,5 +1,6 @@
-// Package web holds the HTTP glue shared by handlers: rendering, flash
-// messages and the error handler.
+// render.go is the Templ UI's file: it renders pages. A different UI
+// replaces it.
+
 package web
 
 import (

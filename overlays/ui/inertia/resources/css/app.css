@@ -1,0 +1,10 @@
+/* source(none): only the paths below are scanned for classes. Automatic
+   detection would scan the whole project, node_modules included, wherever
+   a .gitignore does not apply. */
+@import "tailwindcss" source(none);
+@source "../js";
+@source "../../views/app.html";
+
+@theme {
+  --font-sans: ui-sans-serif, system-ui, sans-serif;
+}

@@ -113,7 +113,7 @@ func (h huhPrompter) prompt(opts *generate.Options, missing []string, in io.Read
 			Title("UI").
 			Options(
 				huh.NewOption("templ", "templ"),
-				huh.NewOption("inertia (phase 3)", "inertia"),
+				huh.NewOption("inertia", "inertia"),
 			).
 			Value(&opts.UI).
 			Validate(generate.CheckUI))

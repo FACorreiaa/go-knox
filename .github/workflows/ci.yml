@@ -12,7 +12,9 @@ jobs:
   ci:
     runs-on: ubuntu-latest
     # No Postgres service: ref-test and e2e start their own via docker compose
-    # (ref-test as project goknox-ref on 54329, e2e as goknox-e2e on 54339).
+    # (ref-test as project goknox-ref on 54329, which inertia-test reuses; e2e
+    # as goknox-e2e on 54339 for the Templ app, then goknox-e2e-inertia on
+    # 54349 for the Inertia app).
     steps:
       - uses: actions/checkout@v5
 
@@ -38,6 +40,14 @@ jobs:
 
       - name: Reference app tests
         run: make ref-test
+
+      - name: Inertia app tests
+        run: make inertia-test
+
+      # ref-test is Go only; inertia-test runs the Inertia app's npm test.
+      - name: Reference app JS unit tests
+        working-directory: templates/templ
+        run: npm ci --no-audit --no-fund && npm test
 
       - name: End to end
         run: make e2e
