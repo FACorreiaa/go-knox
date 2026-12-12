@@ -16,7 +16,7 @@ func TestValidate(t *testing.T) {
 	}{
 		{name: "defaults", in: Options{Dir: "shop"}, want: Options{Dir: "shop", Module: "shop", AppName: "shop", UI: "templ", Proxy: "caddy", Deploy: "hetzner"}},
 		{name: "abs dir", in: Options{Dir: "/tmp/goknox-smoke"}, want: Options{Dir: "/tmp/goknox-smoke", Module: "goknox-smoke", AppName: "goknox-smoke", UI: "templ", Proxy: "caddy", Deploy: "hetzner"}},
-		{name: "inertia", in: Options{Dir: "x", UI: "inertia"}, wantErr: `ui "inertia" arrives in phase 3`},
+		{name: "inertia", in: Options{Dir: "x", UI: "inertia"}, want: Options{Dir: "x", Module: "x", AppName: "x", UI: "inertia", Proxy: "caddy", Deploy: "hetzner"}},
 		{name: "nginx", in: Options{Dir: "x", Proxy: "nginx"}, wantErr: `proxy "nginx" arrives in phase 4`},
 		{name: "k8s", in: Options{Dir: "x", Deploy: "k8s"}, wantErr: `deploy "k8s" arrives in phase 4`},
 		{name: "aws", in: Options{Dir: "x", Deploy: "aws"}, wantErr: `deploy "aws" arrives in phase 4`},
@@ -67,7 +67,7 @@ func TestFieldChecks(t *testing.T) {
 		{"deploy ok", CheckDeploy, "hetzner", ""},
 		{"module ok", CheckModule, "example.com/shop", ""},
 		{"app name ok", CheckAppName, "My Shop", ""},
-		{"ui inertia", CheckUI, "inertia", `ui "inertia" arrives in phase 3`},
+		{"ui inertia", CheckUI, "inertia", ""},
 		{"ui unknown", CheckUI, "vue", `unknown ui "vue"`},
 		{"proxy nginx", CheckProxy, "nginx", `proxy "nginx" arrives in phase 4`},
 		{"deploy k8s", CheckDeploy, "k8s", `deploy "k8s" arrives in phase 4`},

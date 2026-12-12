@@ -42,6 +42,7 @@ type Services struct {
 	Channels  *broadcast.Channels
 	Hub       *broadcast.Hub // nil until StartHub
 	Workflows dbos.Client    // enqueues and inspects workflows; nil when none was set (route:list)
+	UI        UI             // what the user interface adds; see ui.go
 
 	closers []func()
 	stopHub func()
@@ -102,6 +103,7 @@ func New(cfg config.Config, db *pgxpool.Pool, queue *river.Client[pgx.Tx], log *
 	}
 
 	s.Vite = vite.New(HotFile, public.Build, log)
+	s.UI = newUI(s)
 	return s
 }
 

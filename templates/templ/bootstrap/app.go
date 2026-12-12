@@ -41,11 +41,14 @@ func NewServer(s *services.Services) *echo.Echo {
 	e.Use(requestLogger())
 	e.Use(skip(stateless, web.Sessions(s.Sessions)))
 	e.Use(skip(stateless, auth.LoadUser(s.Sessions, s.DB)))
+	// The XSRF-TOKEN cookie is readable by scripts (axios, Inertia), which send
+	// it back as X-XSRF-TOKEN: a double-submit token.
 	e.Use(middleware.CSRFWithConfig(middleware.CSRFConfig{
 		Skipper:        stateless,
-		TokenLookup:    "header:X-CSRF-Token,form:_csrf",
+		TokenLookup:    "header:X-XSRF-TOKEN,header:X-CSRF-Token,form:_csrf",
+		CookieName:     "XSRF-TOKEN",
 		CookiePath:     "/",
-		CookieHTTPOnly: true,
+		CookieHTTPOnly: false,
 		CookieSecure:   !s.Config.IsLocal(),
 		CookieSameSite: http.SameSiteLaxMode,
 		// A missing token is a 400 by default; any CSRF failure is a 403 here.

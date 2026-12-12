@@ -1,3 +1,5 @@
+// Package auth serves registration, login and logout. actions.go holds the
+// handlers every UI shares; pages.go holds the ones that render pages.
 package auth
 
 import (
@@ -7,22 +9,21 @@ import (
 
 	"github.com/labstack/echo/v5"
 
+	"app/internal/auth"
 	"app/internal/signed"
 	"app/internal/web"
 	"app/jobs"
 	"app/models"
 	"app/services"
-	authviews "app/views/auth"
 )
 
-// ShowVerifyNotice renders the "check your email" page with a resend form.
-func ShowVerifyNotice(s *services.Services) echo.HandlerFunc {
+// Logout ends the session.
+func Logout(s *services.Services) echo.HandlerFunc {
 	return func(c *echo.Context) error {
-		u, _ := models.CurrentUser(c.Request().Context())
-		if u.EmailVerifiedAt != nil {
-			return c.Redirect(http.StatusSeeOther, "/dashboard")
+		if err := auth.Logout(c.Request().Context(), s.Sessions); err != nil {
+			return err
 		}
-		return web.Render(c, http.StatusOK, authviews.VerifyEmail(web.NewPage(c, s, "Verify email")))
+		return c.Redirect(http.StatusSeeOther, "/")
 	}
 }
 

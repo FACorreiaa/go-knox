@@ -1,3 +1,6 @@
+// Package web holds the HTTP glue shared by handlers: sessions and flash
+// messages, rate limits, the error handler, and the UI's page responses
+// (the page renderer and the error page, which each UI provides).
 package web
 
 import (
@@ -8,15 +11,13 @@ import (
 	"github.com/labstack/echo/v5"
 	"github.com/labstack/echo/v5/middleware"
 
-	"app/models"
 	"app/policies"
 	"app/services"
-	"app/views/layouts"
-	"app/views/pages"
 )
 
 // ErrorHandler renders errors as JSON for API clients and as an HTML page
-// otherwise. 5xx responses carry only the status text, never err's text.
+// otherwise (renderErrorPage, in error_page.go). 5xx responses carry only the
+// status text, never err's text.
 func ErrorHandler(s *services.Services) echo.HTTPErrorHandler {
 	return func(c *echo.Context, err error) {
 		// RequestLogger already handled it (it calls this, then returns err).
@@ -56,9 +57,7 @@ func ErrorHandler(s *services.Services) echo.HTTPErrorHandler {
 		case WantsJSON(c.Request()):
 			werr = c.JSON(status, map[string]any{"message": msg, "status": status})
 		default:
-			u, _ := models.CurrentUser(c.Request().Context())
-			p := layouts.Page{Title: msg, AppName: s.Config.AppName, CSRFToken: CSRFToken(c), Vite: s.Vite, User: u}
-			if rerr := Render(c, status, pages.Error(p, status, msg)); rerr != nil {
+			if rerr := renderErrorPage(c, s, status, msg); rerr != nil {
 				werr = c.String(status, msg)
 			}
 		}

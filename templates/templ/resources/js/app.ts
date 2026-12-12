@@ -1,8 +1,7 @@
 import "../css/app.css";
-import htmx from "htmx.org";
-import "htmx-ext-sse";
+import "htmx.org";
 import Alpine from "alpinejs";
-import { installSseShim } from "./sse";
+import { notifications } from "./alpine/notifications";
 
 declare global {
   interface Window {
@@ -10,7 +9,7 @@ declare global {
   }
 }
 
-installSseShim(htmx);
+Alpine.data("notifications", notifications);
 
 window.Alpine = Alpine;
 Alpine.start();

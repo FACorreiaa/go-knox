@@ -6,7 +6,8 @@ pre_cmd = ["go tool templ generate"]
 cmd = "go build -o ./tmp/air/main ."
 bin = "./tmp/air/main"
 args_bin = ["serve"]
-include_ext = ["go", "templ"]
+# html: the Inertia UI embeds its root template, views/app.html.
+include_ext = ["go", "templ", "html"]
 exclude_regex = ["_templ\\.go$"]
 exclude_dir = ["node_modules", "public", "tmp"]
 send_interrupt = true
