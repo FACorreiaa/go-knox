@@ -89,3 +89,17 @@ Recorded at the end of phase 3a: the shared-core refactor, the `--ui inertia` ov
   - `tailwind-merge`;
   - `@types/react` and `@types/react-dom`.
 - All are MIT. Run the checker once its token is fixed.
+
+## Manual browser gate (2026-12-12)
+
+Run in Chrome against apps generated from 38d1481. Each app ran alone, because the two share the Mailpit ports.
+
+**Inertia (`--ui inertia`): pass.**
+- Register with a short password shows the field error and keeps name and email.
+- A valid register redirects to verify-email with the "Welcome!" flash.
+- Log out, then log in as the seeded user, reaches the dashboard.
+- "Send test notification" adds a live entry, newest first, with no console errors.
+- After the session is deleted server-side, the send gets a 401 and `router.reload()` lands on the login page.
+- The stale-version 409 was checked with curl only, not in the browser.
+
+**Templ (`--ui templ`): pass.** After login, the Alpine dashboard list shows each live notification, newest first, with no console errors.
