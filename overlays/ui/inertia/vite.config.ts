@@ -19,7 +19,11 @@ const keepGitkeep = {
 export default defineConfig({
   plugins: lazyPlugins(() => [
     // app.tsx imports resources/css/app.css, so the CSS is part of that entry.
-    laravel({ input: ["resources/js/app.tsx"], refresh: true }),
+    // laravel-vite-plugin refuses to start a dev server when CI is set, and
+    // vitest loads this config as one. Unit tests don't need it.
+    ...(process.env.VITEST
+      ? []
+      : [laravel({ input: ["resources/js/app.tsx"], refresh: true })]),
     inertia(),
     react(),
     tailwindcss(),
