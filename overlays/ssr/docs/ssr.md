@@ -11,7 +11,7 @@ This app was generated with `--ssr`. A small Node server renders the first HTML 
 
 ## The fallback guarantee
 
-SSR never breaks a page. When the SSR server is down, refuses the connection, takes longer than `INERTIA_SSR_TIMEOUT`, answers with a status of 400 or more, or sends something that is not the expected JSON, the app logs `ssr rendering error` at warn level and renders the page on the client, exactly as without `--ssr`, with the same status. `tests/feature/ssr_test.go` checks each of these against stub servers.
+SSR never breaks a page. When the SSR server is down, refuses the connection, takes longer than `INERTIA_SSR_TIMEOUT`, answers with a status of 400 or more, or sends a body that is not JSON, the app logs `ssr rendering error` at warn level and renders the page on the client, exactly as without `--ssr`, with the same status. `tests/feature/ssr_test.go` checks each of these against stub servers.
 
 A page that throws while rendering on the server is one of those failures: it still loads, rendered on the client. Watch the log for `ssr rendering error`, and keep components server-safe: no `window`, `document` or `localStorage` while rendering, only in effects and event handlers.
 
@@ -19,7 +19,7 @@ A page that throws while rendering on the server is one of those failures: it st
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `INERTIA_SSR_URL` | empty | The SSR server, e.g. `http://ssr:13714`. Empty turns SSR off: every page renders on the client. Must be an absolute `http` or `https` URL. |
+| `INERTIA_SSR_URL` | empty | The SSR server, e.g. `http://ssr:13714`. Empty turns SSR off: every page renders on the client. Must be `http` or `https` with no path, query or fragment (a trailing `/` is fine): the app posts to the URL plus `/render`, and the SSR server answers any other path with a 200 and no page, which would render blank. |
 | `INERTIA_SSR_TIMEOUT` | `2s` | How long one render may take before the page falls back to the client. Must be positive. |
 
 The app refuses to start with an invalid value (`config/ui.go`).

@@ -4,6 +4,7 @@ package services
 
 import (
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/romsar/gonertia/v3"
@@ -18,13 +19,17 @@ import (
 // JSON) it logs "ssr rendering error" and renders on the client, so the page
 // still loads. Its default client has no timeout, which would let a hung SSR
 // server hang every full page load: hence the client here.
+//
+// gonertia appends /render to the URL as given, so a trailing slash is
+// dropped: //render would get Inertia's 200 "not found" answer, which
+// decodes cleanly and renders a blank page.
 func ssrOptions(s *Services) []gonertia.Option {
 	ui := s.Config.UI
 	if ui.SSRURL == "" {
 		return nil
 	}
 	return []gonertia.Option{
-		gonertia.WithSSR(ui.SSRURL),
+		gonertia.WithSSR(strings.TrimSuffix(ui.SSRURL, "/")),
 		gonertia.WithSSRHTTPClient(&http.Client{Timeout: ui.SSRTimeout}),
 	}
 }

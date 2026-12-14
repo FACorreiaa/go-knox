@@ -19,7 +19,9 @@ func TestUIValidateRejectsBadTimeout(t *testing.T) {
 }
 
 func TestUIValidateRejectsBadURL(t *testing.T) {
-	for _, u := range []string{"localhost:13714", "ftp://x", "http://", "/render"} {
+	// gonertia appends /render to the URL, and Inertia's server answers any
+	// other path with a 200 and no page: so no path, query or fragment.
+	for _, u := range []string{"localhost:13714", "ftp://x", "http://", "/render", "http://ssr:13714/x", "http://ssr:13714/render", "http://ssr:13714?a=1", "http://ssr:13714#f"} {
 		if err := (UI{SSRURL: u, SSRTimeout: time.Second}).validate(); err == nil || !strings.Contains(err.Error(), "INERTIA_SSR_URL") {
 			t.Errorf("url %q: want an INERTIA_SSR_URL error, got %v", u, err)
 		}

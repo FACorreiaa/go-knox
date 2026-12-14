@@ -22,15 +22,28 @@ const (
 	clientContainer = `<div id="app"></div>`
 )
 
-// ssrStub starts an httptest server whose POST /render runs h. It is closed
-// when the test ends.
+// ssrStub starts an httptest server that routes like Inertia's SSR server:
+// h runs only for a request path of exactly /render (no cleaning, so
+// //render misses), and any other path gets a 200 {"status":"NOT_FOUND"}.
+// It is closed when the test ends.
 func ssrStub(t *testing.T, h http.HandlerFunc) *httptest.Server {
 	t.Helper()
-	mux := http.NewServeMux()
-	mux.HandleFunc("POST /render", h)
-	srv := httptest.NewServer(mux)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/render" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"status":"NOT_FOUND"}`)
+			return
+		}
+		h(w, r)
+	}))
 	t.Cleanup(srv.Close)
 	return srv
+}
+
+// renderLogin answers like a working SSR server.
+func renderLogin(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = io.WriteString(w, `{"head":["<meta name=\"ssr\" content=\"1\">"],"body":"<div data-server-rendered=\"true\" id=\"app\">SSR</div>"}`)
 }
 
 // ssrClient builds a test client that renders through the SSR server at url.
@@ -44,14 +57,20 @@ func TestSSRRendersFromServer(t *testing.T) {
 		head = `<meta name="ssr" content="1">`
 		body = `<div data-server-rendered="true" id="app">SSR</div>`
 	)
-	srv := ssrStub(t, func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"head":["<meta name=\"ssr\" content=\"1\">"],"body":"<div data-server-rendered=\"true\" id=\"app\">SSR</div>"}`)
-	})
+	srv := ssrStub(t, renderLogin)
 	ssrClient(t, srv.URL, 2*time.Second).Get("/login").AssertOK().
 		AssertSee(head).
 		AssertSee(body).
 		AssertDontSee(clientContainer)
+}
+
+// gonertia appends /render to the URL as given, so a trailing slash would
+// post to //render, which Inertia's server answers with a 200 and no body:
+// a blank page, not a fallback. ssrOptions drops the slash.
+func TestSSRURLWithTrailingSlash(t *testing.T) {
+	srv := ssrStub(t, renderLogin)
+	ssrClient(t, srv.URL+"/", 2*time.Second).Get("/login").AssertOK().
+		AssertSee(`<div data-server-rendered="true" id="app">SSR</div>`)
 }
 
 func TestSSRDownFallsBackToClient(t *testing.T) {
