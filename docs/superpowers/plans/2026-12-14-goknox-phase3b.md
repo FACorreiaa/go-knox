@@ -36,6 +36,7 @@
 - **CLI behaviour:** a non-TTY run or `-y` behaves as today, with `ssr` and `pwa` both off.
 - **Tests:** no real network, keys or SMTP. Use Postgres 54329 for ref tests, and 54339/54349 for e2e. Never stop or remove `goknox-ref-db-1`.
 - **Overlays:** every change under `templates/templ/` or `overlays/` ends with `make pack`, and `make pack-check` stays green.
+- **Run every gate command with `CI=true`,** as GitHub Actions does. PR #3 went red on exactly that difference (laravel-vite-plugin refuses to start a dev server when CI is set).
 - **Commits** end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Never write into `platform/infra`.
 - **Branch:** `phase-3b`, from `main` (7cefd0a).
 
@@ -45,7 +46,8 @@
 2. **An SSR server that errors.** A 500 or a malformed JSON body must give a client-rendered 200. Task 3 tests both.
 3. **`--ssr` with the Templ UI.** Through flags, the prompt's UI select, or `RunArchives`, it must fail with a clear message and never silently generate. Task 1.
 4. **Dev or tests registering a service worker.** It would cache dev assets. Task 5 has a vitest test that `registerServiceWorker` does nothing unless `import.meta.env.PROD`.
-5. **A deploy that leaves old assets cached.** The cache name must change whenever the build manifest changes, and `activate` must delete every other `goknox-pwa-` cache. Task 4 has Go tests on the rendered `/sw.js`; the browser behaviour is the manual gate.
+5. **A deploy that leaves old files cached.** The cache name must change whenever the build manifest or any precached `public/pwa` file (the offline page, the icons) changes, and `activate` must delete every other `goknox-pwa-` cache. Task 4 has Go tests on the rendered `/sw.js`; the browser behaviour is the manual gate.
+6. **A page that throws during the server render.** It would silently fall back to client rendering and pass every stub test. Task 3's e2e step renders every page component through the real SSR server.
 
 ## Calls made in this plan (beyond the spec)
 
@@ -55,10 +57,15 @@
 4. **SSR output.** The bundle is written to `build/ssr/ssr.js`. `bootstrap/` is a Go package in this app, so Laravel's `bootstrap/ssr` default is avoided. The base `.gitignore` and `.dockerignore` gain `build/ssr`.
 5. **SSR timeout.** `INERTIA_SSR_TIMEOUT` defaults to `2s`. `Load` rejects a non-positive value, and an `INERTIA_SSR_URL` that is not absolute `http(s)`.
 6. **`/sw.js` asset list.** `/sw.js` is rendered by a Go handler from the embedded `public/build/manifest.json`:
-   - the cache name is `goknox-pwa-` plus the first 16 hex characters of the manifest's SHA-256;
-   - without a manifest (dev) it is `goknox-pwa-dev`;
+   - the cache name is `goknox-pwa-` plus the first 16 hex characters of a SHA-256 over the manifest bytes and every file in `public/pwa` (path and bytes, in sorted order);
+   - without a manifest (dev) it is `goknox-pwa-dev-` plus the same hash of `public/pwa` alone;
    - a malformed manifest makes `/sw.js` answer 500, and startup does not fail.
 7. **Docs.** Each opt-in overlay ships its own doc, `docs/ssr.md` and `docs/pwa.md`. Both AGENTS.md files get one line pointing at them "if present".
+8. **e2e runs four apps:** plain templ, plain inertia, templ + pwa, and inertia + ssr + pwa. The default apps stay covered by the real CLI and a docker build, at the cost of roughly twice the e2e time in CI.
+
+**Departures from the approved spec (for the user to confirm):**
+- The SSR image is a separate `Dockerfile.ssr`, not an `ssr` target in `Dockerfile` (call 2).
+- Dev SSR runs through `scripts/ssr-dev.sh`, not a `make` or npm script (call 3).
 
 ---
 
@@ -165,7 +172,7 @@
     - `resources/js/app.tsx` (import `title` from `./lib/title`; import and call `registerServiceWorker` from `./pwa`);
     - `vite.config.ts`;
     - `AGENTS.md` (the same one line).
-  - Test: the existing suites, plus `templates/templ/config/config_test.go`, which gains `TestLoadCallsUIValidate` (with the base seam, a normal Load still succeeds).
+  - Test: the existing suites, plus `templates/templ/config/config_test.go`, which gains `TestLoadCallsUIValidate` (with the base seam, a normal Load still succeeds). This file is shared with every overlay, so it must not assert the `UI` field's value: the SSR overlay's `UI` has defaults.
 
 **Interfaces:**
 - Produces (the seams later overlays replace; each base version is a no-op):
@@ -180,13 +187,13 @@
 
 - [ ] **Step 1: Write the config test**
 
-  `TestLoadCallsUIValidate` sets the minimum env, then `config.Load()` returns no error and `c.UI == config.UI{}`.
+  `TestLoadCallsUIValidate` sets the minimum env, then `config.Load()` returns no error. Assert nothing about `c.UI`.
 
 - [ ] **Step 2: Add the seams as listed.** Each seam file starts with a comment that names the overlay replacing it (`--ssr` or `--pwa`).
 
 - [ ] **Step 3: Verify that nothing changed**
 
-  Run: `make pack && make pack-check test ref-test inertia-test`
+  Run: `make pack && CI=true make pack-check test ref-test inertia-test`
 
   Expected: everything PASSes. The existing Templ and Inertia feature tests prove the rendered pages are unchanged. GET `/login` in each UI still has the favicon link and no `rel="manifest"` (add that assertion to one existing page test per UI).
 
@@ -258,7 +265,7 @@ Also modify:
 
 - [ ] **Step 4: Run and pass**
 
-  Run: `make pack && make inertia-test INERTIA_FLAGS=-ssr`
+  Run: `make pack && CI=true make inertia-test INERTIA_FLAGS=-ssr`
 
   Expected: PASS. Then, in `build/inertia`:
   1. `npx vp build --ssr` writes `build/ssr/ssr.js`.
@@ -273,17 +280,28 @@ Also modify:
 
   For `--ui inertia` without `--ssr`, `config/ui.go` has no `INERTIA_SSR_URL` and `Dockerfile.ssr` is absent.
 
-- [ ] **Step 6: e2e.** The inertia run becomes `--ui inertia --ssr` (the pwa flag is added in Task 5). Before the serve step:
+- [ ] **Step 6: e2e.** Add a run `inertia-full` (`--ui inertia --ssr`; Task 5 adds `--pwa`) as compose project `goknox-e2e-inertia-full` on port 54369, serving on `127.0.0.1:18119`. The plain templ and inertia runs stay unchanged. Key the run's temp dir and teardown by run name, not by UI. For runs with `--ssr`, before the serve step:
   1. `npx tsc --noEmit`.
   2. `docker compose -p "$PROJECT" -f compose.yaml -f compose.ssr.yaml config --services` contains `ssr`.
   3. `docker build -f Dockerfile.ssr -t "$PROJECT-ssr" .`, then `docker run -d --name "$PROJECT-ssr" -p 127.0.0.1:18714:13714 "$PROJECT-ssr"`, then wait for `/health`.
   4. Serve with `INERTIA_SSR_URL=http://127.0.0.1:18714`. `/login` contains `data-server-rendered="true"` and `<form`.
+  5. **Every page component renders on the server.** For each file under `resources/js/pages`, fetch a real URL that renders it, and require `data-server-rendered="true"` in the body:
+     - `/`, `/login`, `/register`, `/forgot-password`;
+     - a reset link, if `ShowResetPassword` renders for an unknown token; if it redirects instead, use a token from a forgot-password request;
+     - an unknown path, for `Error`.
+
+     Then log in with curl as the seeded `test@example.com` / `password`:
+     1. GET `/login` with a cookie jar.
+     2. POST JSON to `/login` with the `XSRF-TOKEN` cookie value as `X-XSRF-TOKEN`.
+     3. GET `/dashboard`.
+
+     Register a fresh user the same way, then GET `/verify-email`. A component left without a URL fails the step, listing its name.
 
   Teardown removes the container and the image. The header comment lists the new port.
 
 - [ ] **Step 7: Run e2e, then commit**
 
-  Run: `make e2e` (expected: `e2e: PASS`).
+  Run: `CI=true make e2e` (expected: `e2e: PASS`).
 
   Commit: `feat: --ssr overlay (Node SSR server with client fallback)`
 
@@ -306,7 +324,7 @@ Also modify:
 - Produces:
   - `public.PWA embed.FS`, holding the `pwa` directory.
   - `pwa.Manifest(appName string) echo.HandlerFunc`.
-  - `pwa.ServiceWorker(build fs.FS) echo.HandlerFunc`, with `build` rooted where `manifest.json` lives.
+  - `pwa.ServiceWorker(build, assets fs.FS) echo.HandlerFunc`: `build` is rooted where `manifest.json` lives, and `assets` is rooted at the `pwa` directory (the offline page and icons). Both feed the cache name.
   - `pwa.OfflineURL = "/pwa/offline.html"`.
   - Routes `GET /manifest.webmanifest`, `GET /sw.js` and `GET /pwa/*` (static, from `public.PWA`). All are outside the page middleware.
 
@@ -328,7 +346,8 @@ Also modify:
   - `TestServiceWorkerCacheNameFollowsManifest`:
     - two different manifests give different `goknox-pwa-<16 hex>` names;
     - the same bytes give the same name.
-  - `TestServiceWorkerWithoutBuild`: an empty FS gives 200, the cache name `goknox-pwa-dev`, and only the offline page and icons.
+  - `TestServiceWorkerCacheNameFollowsPWAFiles`: the same manifest with a changed `offline.html` (or icon) gives a different cache name.
+  - `TestServiceWorkerWithoutBuild`: an empty build FS gives 200, a cache name starting `goknox-pwa-dev-`, and only the offline page and icons.
   - `TestServiceWorkerBadManifest`: `manifest.json` = `{` gives a 500 (the error is returned to Echo).
   - `TestServiceWorkerDeletesOtherCaches`: the body contains the activate cleanup that deletes keys starting with `goknox-pwa-` other than the current one. Assert the presence of `caches.delete` and the current cache name.
 
@@ -357,11 +376,11 @@ Also modify:
   - `GET /manifest.webmanifest` gives 200, with `name` equal to `tests.AppName`;
   - `GET /sw.js` gives 200;
   - `GET /pwa/offline.html` and `GET /pwa/icon-192.png` give 200;
-  - `GET /sw.js` sets no session cookie, which proves it is outside the page middleware.
+  - **Inertia only** (`overlays/pwa/inertia/tests/feature/pwa_inertia_test.go`, created in this task): GET `/sw.js` does not consume a pending flash, which proves it is outside the page middleware. POST `/welcome/ping` without following, then GET `/sw.js`, then GET `/` with `X-Inertia`, and the page's `flash` still holds the ping message. This file also replaces that directory's `.gitkeep` (Step 5).
 
 - [ ] **Step 5: Run and pass in both UIs**
 
-  Run: `make pack && make inertia-test INERTIA_FLAGS=-pwa INERTIA_SKIP_WEB=1`. Then materialize templ with `-pwa` and run `go tool templ generate && TEST_DATABASE_URL=… go test -p 1 ./...` in it.
+  Run: `make pack && CI=true make inertia-test INERTIA_FLAGS=-pwa INERTIA_SKIP_WEB=1`. Then materialize templ with `-pwa` and run `go tool templ generate && TEST_DATABASE_URL=… go test -p 1 ./...` in it.
 
   Expected: PASS. The `pwa/<ui>` overlays get their files in Task 5, so this task creates empty `overlays/pwa/templ/.gitkeep` and `overlays/pwa/inertia/.gitkeep`, which satisfy the materialize existence check (Task 1).
 
@@ -379,7 +398,7 @@ Also modify:
   - `overlays/pwa/shared/tests/feature/pwa_head_test.go`;
   - `overlays/pwa/templ/views/layouts/head_extras.templ`;
   - `overlays/pwa/inertia/views/head_extras.html`.
-- Remove: the two `.gitkeep` files from Task 4.
+- Remove: the `.gitkeep` files from Task 4 that are still there.
 - Modify: `internal/generate/generate_test.go` (`TestRunRealAssetsPWA`), `scripts/e2e.sh`, `README.md`.
 
 **Interfaces:**
@@ -417,16 +436,16 @@ Also modify:
   - For **inertia + pwa**, `views/head_extras.html` contains `rel="manifest"`, and `views/layouts` is absent.
   - **Without pwa**, `routes/pwa.go` does not contain `/sw.js`.
 
-- [ ] **Step 5: e2e.** Both runs gain `--pwa`, so the runs are templ + pwa and inertia + ssr + pwa. After serve:
+- [ ] **Step 5: e2e.** Add a run `templ-pwa` (`--ui templ --pwa`) as compose project `goknox-e2e-templ-pwa` on port 54359, serving on `127.0.0.1:18109`. `inertia-full` gains `--pwa`. The two plain runs stay unchanged. For runs with `--pwa`, after serve:
   - `/manifest.webmanifest` contains `"name":"My \"Shop\""`;
   - `/login` contains `rel="manifest"`;
   - `/sw.js` contains `/build/` plus the `file` of the first manifest entry, read with `node -p 'Object.values(require("./public/build/manifest.json"))[0].file'`.
 
-  Update the script header and README: plain templ is covered by `ref-test`, and plain inertia by `inertia-test`.
+  For the plain runs, `/login` must not contain `rel="manifest"`, and `/sw.js` is 404. Update the script header and README with the four runs.
 
 - [ ] **Step 6: Full gate**
 
-  Run: `make pack && make pack-check test ref-test inertia-test e2e`, and `make inertia-test INERTIA_FLAGS="-ssr -pwa"`.
+  Run: `make pack && CI=true make pack-check test ref-test inertia-test e2e`, and `CI=true make inertia-test INERTIA_FLAGS="-ssr -pwa"`.
 
   Expected: all PASS, ending in `e2e: PASS`.
 
