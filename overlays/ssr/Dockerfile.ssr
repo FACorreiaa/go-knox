@@ -1,0 +1,26 @@
+# syntax=docker/dockerfile:1
+
+# The Inertia SSR server (--ssr): Node renders each full page load's first
+# HTML, the Go app (Dockerfile) asks it at INERTIA_SSR_URL. The app image
+# stays distroless static, without Node. See docs/ssr.md.
+#   docker build -f Dockerfile.ssr -t app-ssr .
+
+# 1. vp build --ssr -> build/ssr: ssr.js plus its page chunks in assets/.
+# vite.config.ts inlines every import (ssr.noExternal), so the bundle runs
+# without node_modules.
+FROM node:24-alpine AS build
+WORKDIR /src
+COPY package*.json ./
+RUN npm ci
+COPY vite.config.ts tsconfig.json ./
+COPY resources/ resources/
+RUN npx vp build --ssr
+
+# 2. Distroless Node runtime, as the nonroot user. Its entrypoint is node.
+# The server listens on 13714 (Inertia's default) and serves /render,
+# /health and /shutdown: never publish this port.
+FROM gcr.io/distroless/nodejs24-debian12:nonroot AS run
+ENV NODE_ENV=production
+COPY --from=build /src/build/ssr /ssr
+EXPOSE 13714
+CMD ["/ssr/ssr.js"]

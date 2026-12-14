@@ -103,12 +103,14 @@ func OnlyFiles(files []string, next func(rel string, isDir bool) bool) func(rel 
 }
 
 // Pack writes srcDir as a reproducible tar.gz to w: entries sorted by path,
-// zero mtimes, uid/gid 0, mode 0644 (files) / 0755 (dirs), and a gzip header
-// with no name and zero mtime. exclude may be nil.
+// zero mtimes, uid/gid 0, mode 0644 for files (0755 when the owner execute
+// bit is set, as for a script) and 0755 for dirs, and a gzip header with no
+// name and zero mtime. exclude may be nil.
 func Pack(srcDir string, w io.Writer, exclude func(rel string, isDir bool) bool) error {
 	type entry struct {
 		rel   string
 		isDir bool
+		exec  bool
 	}
 	var entries []entry
 	err := filepath.WalkDir(srcDir, func(p string, d fs.DirEntry, err error) error {
@@ -132,7 +134,15 @@ func Pack(srcDir string, w io.Writer, exclude func(rel string, isDir bool) bool)
 		if !d.IsDir() && !d.Type().IsRegular() {
 			return fmt.Errorf("pack: %s is not a regular file or directory", rel)
 		}
-		entries = append(entries, entry{rel, d.IsDir()})
+		exec := false
+		if !d.IsDir() {
+			info, err := d.Info()
+			if err != nil {
+				return err
+			}
+			exec = info.Mode().Perm()&0o100 != 0
+		}
+		entries = append(entries, entry{rel, d.IsDir(), exec})
 		return nil
 	})
 	if err != nil {
@@ -163,6 +173,9 @@ func Pack(srcDir string, w io.Writer, exclude func(rel string, isDir bool) bool)
 		}
 		h.Typeflag = tar.TypeReg
 		h.Mode = 0o644
+		if e.exec {
+			h.Mode = 0o755
+		}
 		h.Size = int64(len(data))
 		if err := tw.WriteHeader(h); err != nil {
 			return err

@@ -1,0 +1,21 @@
+# Server-side rendering (--ssr): adds the Node SSR server and points the app
+# at it. Use it on top of compose.yaml, with or without the Caddy overlay:
+#   docker compose -f compose.yaml -f compose.ssr.yaml [-f compose.caddy.yaml] up -d --build
+# If the ssr service is down or slow, pages still load, rendered on the
+# client (docs/ssr.md).
+
+services:
+  # No published ports: only the app reaches it, over the compose network.
+  # Its /shutdown endpoint stops the server, so keep it unpublished.
+  ssr:
+    build:
+      context: .
+      dockerfile: Dockerfile.ssr
+    restart: unless-stopped
+
+  app:
+    environment:
+      INERTIA_SSR_URL: http://ssr:13714
+    depends_on:
+      ssr:
+        condition: service_started

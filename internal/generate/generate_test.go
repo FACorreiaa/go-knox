@@ -285,6 +285,66 @@ func testRunRealAssets(t *testing.T, ui string) {
 	}
 }
 
+// --ssr adds the SSR overlay on top of the Inertia one; without it none of
+// the overlay's files are generated.
+func TestRunRealAssetsSSR(t *testing.T) {
+	gen := func(t *testing.T, ssr bool) string {
+		t.Helper()
+		target := filepath.Join(t.TempDir(), "shop")
+		o := Options{Dir: target, Module: "example.com/shop", AppName: "Shop", UI: "inertia", SSR: ssr}
+		if err := runFrom(o, assets.Templ, assets.Overlays, &bytes.Buffer{}); err != nil {
+			t.Fatal(err)
+		}
+		return target
+	}
+	read := func(t *testing.T, target, p string) string {
+		t.Helper()
+		b, err := os.ReadFile(filepath.Join(target, filepath.FromSlash(p)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	has := func(target, p string) bool {
+		_, err := os.Stat(filepath.Join(target, filepath.FromSlash(p)))
+		return err == nil
+	}
+
+	t.Run("ssr", func(t *testing.T) {
+		target := gen(t, true)
+		for _, p := range []string{"resources/js/ssr.tsx", "Dockerfile.ssr", "compose.ssr.yaml", "docs/ssr.md"} {
+			if !has(target, p) {
+				t.Errorf("%s missing", p)
+			}
+		}
+		if ui := read(t, target, "config/ui.go"); !strings.Contains(ui, "INERTIA_SSR_URL") {
+			t.Error("config/ui.go lacks INERTIA_SSR_URL")
+		}
+		if s := read(t, target, "services/ssr.go"); !strings.Contains(s, "gonertia.WithSSR(") {
+			t.Error("services/ssr.go does not turn SSR on")
+		}
+		st, err := os.Stat(filepath.Join(target, "scripts", "ssr-dev.sh"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st.Mode().Perm()&0o111 != 0o111 {
+			t.Errorf("scripts/ssr-dev.sh mode %v, want executable", st.Mode().Perm())
+		}
+	})
+
+	t.Run("no ssr", func(t *testing.T) {
+		target := gen(t, false)
+		if ui := read(t, target, "config/ui.go"); strings.Contains(ui, "INERTIA_SSR_URL") {
+			t.Error("config/ui.go has INERTIA_SSR_URL without --ssr")
+		}
+		for _, p := range []string{"Dockerfile.ssr", "compose.ssr.yaml", "docs/ssr.md", "resources/js/ssr.tsx", "scripts/ssr-dev.sh"} {
+			if has(target, p) {
+				t.Errorf("%s generated without --ssr", p)
+			}
+		}
+	})
+}
+
 // moveEntries rolls back what it already moved when a later rename fails.
 func TestMoveEntriesRollsBack(t *testing.T) {
 	src := writeTree(t, map[string]string{"a": "a", "b/x": "x"})

@@ -121,6 +121,32 @@ func TestPackHeaders(t *testing.T) {
 	}
 }
 
+// A file with its owner execute bit set (a script such as scripts/ssr-dev.sh)
+// is packed as 0755, so generate extracts it executable; every other file
+// is 0644, whatever its other bits.
+func TestPackKeepsExecutableBit(t *testing.T) {
+	dir := t.TempDir()
+	for name, mode := range map[string]os.FileMode{"run.sh": 0o700, "group.sh": 0o650, "plain.txt": 0o666} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(name), mode); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(filepath.Join(dir, name), mode); err != nil { // umask-proof
+			t.Fatal(err)
+		}
+	}
+	var buf bytes.Buffer
+	if err := Pack(dir, &buf, nil); err != nil {
+		t.Fatal(err)
+	}
+	_, hs := readTar(t, buf.Bytes())
+	want := map[string]int64{"run.sh": 0o755, "group.sh": 0o644, "plain.txt": 0o644}
+	for _, h := range hs {
+		if h.Mode != want[h.Name] {
+			t.Errorf("%s: mode %o want %o", h.Name, h.Mode, want[h.Name])
+		}
+	}
+}
+
 func git(t *testing.T, dir string, args ...string) {
 	t.Helper()
 	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)

@@ -31,6 +31,16 @@ Run exactly one `worker` (`queue:work`) container. It runs the DBOS workflows as
 
 Rate limits (login, registration, password reset, email verification, API tokens) are counted per app instance, in memory: they reset when the app restarts and are not shared between replicas. With more than one app container each one allows the full limit.
 
+## SSR (apps generated with --ssr)
+
+If the project has `compose.ssr.yaml` and `docs/ssr.md`, it was generated with `--ssr`: a Node SSR server renders the first HTML of each page. Add `-f compose.ssr.yaml` to every production compose command in step 5, before the Caddy file:
+
+```
+docker compose -f compose.yaml -f compose.ssr.yaml -f compose.caddy.yaml -f compose.override.yaml up -d --build
+```
+
+The `ssr` service publishes no port; keep it that way (its `/shutdown` endpoint stops it). If it is down or slow, pages still load, rendered in the browser, and the app logs `ssr rendering error`. See `docs/ssr.md`.
+
 ## Local check without Cloudflare
 
 With `caddy/tls.caddy` left as `tls internal`, `docker compose -f compose.yaml -f compose.caddy.yaml up -d --build` serves `https://localhost` with a self-signed certificate: `curl -sk https://localhost/up` prints `ok`.
