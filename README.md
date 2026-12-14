@@ -85,7 +85,7 @@ npm run dev                   # server, queue worker and Vite, with reload
 
 For the React UI add `--ui inertia` to `goknox new`; the steps are the same, and `npm test` runs the frontend unit tests in either app.
 
-Tests use a real database: `go test -p 1 ./...` against `TEST_DATABASE_URL` (default `postgres://postgres:postgres@localhost:54329/app_test?sslmode=disable`, created if missing). Run the whole stack in Docker with `docker compose up -d --build`. The generated `README.md`, `AGENTS.md` and `deploy/README.md` cover the rest.
+Tests use a real database: `go test -p 1 ./...` against `TEST_DATABASE_URL` (default `postgres://postgres:postgres@localhost:54329/app_test?sslmode=disable`, created if missing). Run the whole stack in Docker with `docker compose up -d --build`. The generated `README.md`, `AGENTS.md` and `docs/deploy.md` cover the rest.
 
 ## Roadmap
 

@@ -40,7 +40,7 @@ It builds the client and the SSR bundle and starts `node build/ssr/ssr.js` on po
 
 ```sh
 docker compose -f compose.yaml -f compose.ssr.yaml up -d --build
-# behind Caddy (deploy/README.md):
+# behind Caddy (docs/deploy.md):
 docker compose -f compose.yaml -f compose.ssr.yaml -f compose.caddy.yaml up -d --build
 ```
 

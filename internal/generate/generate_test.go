@@ -3,6 +3,7 @@ package generate
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -674,6 +675,47 @@ func TestDeployGuideNamesRealThings(t *testing.T) {
 				if _, err := os.Stat(filepath.Join(target, f)); err != nil {
 					t.Errorf("docs/deploy.md names %s, which the app does not have", f)
 				}
+			}
+		})
+	}
+}
+
+// Nothing in a generated app may point at what phase 4 removed: the deploy
+// overlay's deploy/README.md, the proxy overlay, or promises of a phase 4.
+func TestGeneratedAppHasNoStaleDeployReferences(t *testing.T) {
+	for _, o := range []Options{
+		{UI: "templ"},
+		{UI: "templ", PWA: true},
+		{UI: "inertia"},
+		{UI: "inertia", SSR: true, PWA: true},
+	} {
+		t.Run(fmt.Sprintf("%s-ssr=%v-pwa=%v", o.UI, o.SSR, o.PWA), func(t *testing.T) {
+			target := filepath.Join(t.TempDir(), "shop")
+			o.Dir, o.Module, o.AppName = target, "example.com/shop", "Shop"
+			if err := runFrom(o, assets.Templ, assets.Overlays, &bytes.Buffer{}); err != nil {
+				t.Fatal(err)
+			}
+			err := filepath.WalkDir(target, func(p string, d os.DirEntry, err error) error {
+				if err != nil || d.IsDir() {
+					return err
+				}
+				b, err := os.ReadFile(p)
+				if err != nil {
+					return err
+				}
+				if bytes.IndexByte(b, 0) >= 0 {
+					return nil // binary (icons)
+				}
+				for _, s := range []string{"deploy/README.md", "phase 4", "Caddy overlay", "proxy overlay", "--deploy", "--proxy"} {
+					if bytes.Contains(b, []byte(s)) {
+						rel, _ := filepath.Rel(target, p)
+						t.Errorf("%s mentions %q", rel, s)
+					}
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
 			}
 		})
 	}
