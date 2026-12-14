@@ -29,7 +29,7 @@ func defaults(dir string) generate.Options {
 func TestHuhPrompterAll(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "shop")
 	opts := defaults("")
-	out, err := runAccessible(t, &opts, []string{"dir", "module", "name", "ui", "proxy", "deploy"},
+	out, err := runAccessible(t, &opts, []string{"dir", "module", "name", "ui", "proxy", "deploy", "ssr", "pwa"},
 		dir,       // dir
 		"",        // module: keep the pre-fill
 		"My Shop", // name
@@ -37,6 +37,8 @@ func TestHuhPrompterAll(t *testing.T) {
 		"2",       // proxy: nginx, rejected inline
 		"1",       // proxy: caddy
 		"",        // deploy: keep hetzner
+		"n",       // ssr
+		"n",       // pwa
 		"y",       // confirm
 	)
 	if err != nil {
@@ -52,7 +54,7 @@ func TestHuhPrompterAll(t *testing.T) {
 		"Go module path [shop]", // module pre-fill shown
 		"App name [shop]",       // name pre-fill shown
 		"Create " + dir + "?",
-		"module: shop", "name: My Shop", "ui: inertia", "proxy: caddy", "deploy: hetzner",
+		"module: shop", "name: My Shop", "ui: inertia", "proxy: caddy", "deploy: hetzner", "ssr: no", "pwa: no",
 	} {
 		if !strings.Contains(out, s) {
 			t.Errorf("output lacks %q:\n%s", s, out)
@@ -150,5 +152,75 @@ func TestHuhPrompterBlankModuleChecksDirName(t *testing.T) {
 	}
 	if !strings.Contains(out, `invalid module path "My App"`) {
 		t.Errorf("blank answer not checked against the dir name:\n%s", out)
+	}
+}
+
+func TestHuhPrompterSSROnlyForInertia(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "shop")
+
+	opts := defaults(dir)
+	opts.UI = "templ"
+	out, err := runAccessible(t, &opts, []string{"ssr", "pwa"}, "n", "y")
+	if err != nil {
+		t.Fatalf("templ: %v\n%s", err, out)
+	}
+	if opts.SSR || strings.Contains(strings.ToLower(out), "server-side") {
+		t.Errorf("templ asked about ssr (SSR=%v):\n%s", opts.SSR, out)
+	}
+	if !strings.Contains(out, "ssr: no") {
+		t.Errorf("summary lacks ssr: no:\n%s", out)
+	}
+
+	opts = defaults(dir)
+	opts.UI = "inertia"
+	out, err = runAccessible(t, &opts, []string{"ssr", "pwa"}, "y", "n", "y")
+	if err != nil {
+		t.Fatalf("inertia: %v\n%s", err, out)
+	}
+	if !opts.SSR || opts.PWA {
+		t.Errorf("got SSR=%v PWA=%v, want true false", opts.SSR, opts.PWA)
+	}
+	if !strings.Contains(strings.ToLower(out), "server-side") {
+		t.Errorf("inertia not asked about ssr:\n%s", out)
+	}
+}
+
+func TestHuhPrompterSummaryListsSSRAndPWA(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "shop")
+	opts := defaults(dir)
+	opts.UI = "inertia"
+	out, err := runAccessible(t, &opts, []string{"ssr", "pwa"}, "y", "n", "y")
+	if err != nil {
+		t.Fatalf("prompt: %v\n%s", err, out)
+	}
+	for _, s := range []string{"ssr: yes", "pwa: no"} {
+		if !strings.Contains(out, s) {
+			t.Errorf("summary lacks %q:\n%s", s, out)
+		}
+	}
+	opts = defaults(dir)
+	out, err = runAccessible(t, &opts, []string{"pwa"}, "y", "y")
+	if err != nil {
+		t.Fatalf("prompt: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "pwa: yes") || !strings.Contains(out, "ssr: no") {
+		t.Errorf("summary wrong:\n%s", out)
+	}
+}
+
+// With --ssr already given, choosing templ in the select is rejected inline.
+func TestHuhPrompterUISelectChecksSSR(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "shop")
+	opts := defaults(dir)
+	opts.SSR = true
+	out, err := runAccessible(t, &opts, []string{"ui"}, "1", "2", "y")
+	if err != nil {
+		t.Fatalf("prompt: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "--ssr needs --ui inertia") {
+		t.Errorf("no inline ssr error:\n%s", out)
+	}
+	if opts.UI != "inertia" {
+		t.Errorf("ui = %q, want inertia", opts.UI)
 	}
 }

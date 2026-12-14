@@ -108,7 +108,7 @@ func TestRunPromptsOnlyMissing(t *testing.T) {
 	if code := run([]string{"new", dir, "--ui", "templ"}, fake, true); code != 0 {
 		t.Fatalf("exit %d, want 0; stderr: %s", code, errBuf)
 	}
-	if want := []string{"module", "name", "proxy", "deploy"}; !reflect.DeepEqual(fake.missing, want) {
+	if want := []string{"module", "name", "proxy", "deploy", "ssr", "pwa"}; !reflect.DeepEqual(fake.missing, want) {
 		t.Fatalf("missing = %q, want %q", fake.missing, want)
 	}
 	b, err := os.ReadFile(filepath.Join(dir, "go.mod"))
@@ -127,7 +127,7 @@ func TestRunMissingDirListedFirst(t *testing.T) {
 	if code := run([]string{"new", "--module", "example.com/shop"}, fake, true); code != 0 {
 		t.Fatalf("exit %d, want 0; stderr: %s", code, errBuf)
 	}
-	if want := []string{"dir", "name", "ui", "proxy", "deploy"}; !reflect.DeepEqual(fake.missing, want) {
+	if want := []string{"dir", "name", "ui", "proxy", "deploy", "ssr", "pwa"}; !reflect.DeepEqual(fake.missing, want) {
 		t.Fatalf("missing = %q, want %q", fake.missing, want)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "go.mod")); err != nil {
@@ -139,7 +139,7 @@ func TestRunNothingMissingNoPrompt(t *testing.T) {
 	errBuf := captureStderr(t)
 	fake := &fakePrompter{}
 	dir := filepath.Join(t.TempDir(), "shop")
-	args := []string{"new", dir, "--module", "example.com/shop", "--name", "Shop", "--ui", "templ", "--proxy", "caddy", "--deploy", "hetzner"}
+	args := []string{"new", dir, "--module", "example.com/shop", "--name", "Shop", "--ui", "templ", "--proxy", "caddy", "--deploy", "hetzner", "--ssr=false", "--pwa=false"}
 	if code := run(args, fake, true); code != 0 {
 		t.Fatalf("exit %d, want 0; stderr: %s", code, errBuf)
 	}
@@ -196,7 +196,40 @@ func TestUsageMentionsYes(t *testing.T) {
 	if code := run([]string{"--help"}, &fakePrompter{}, true); code != 2 {
 		t.Fatalf("exit %d, want 2", code)
 	}
-	if !strings.Contains(errBuf.String(), "[--deploy hetzner] [-y]") {
+	if !strings.Contains(errBuf.String(), "[--pwa] [-y]") {
 		t.Fatalf("usage %q lacks [-y]", errBuf)
+	}
+}
+
+func TestRunSSRWithTemplFails(t *testing.T) {
+	errBuf := captureStderr(t)
+	dir := filepath.Join(t.TempDir(), "shop")
+	if code := run([]string{"new", dir, "--ui", "templ", "--ssr", "-y"}, &fakePrompter{}, false); code != 1 {
+		t.Fatalf("exit %d, want 1", code)
+	}
+	if !strings.Contains(errBuf.String(), "--ssr needs --ui inertia") {
+		t.Fatalf("stderr %q lacks the ssr message", errBuf)
+	}
+	if _, err := os.Stat(dir); err == nil {
+		t.Fatal("dir was created")
+	}
+}
+
+func TestRunSSRPWAGivenNotPrompted(t *testing.T) {
+	errBuf := captureStderr(t)
+	fake := &fakePrompter{}
+	dir := filepath.Join(t.TempDir(), "shop")
+	args := []string{"new", dir, "--module", "m", "--name", "n", "--ui", "inertia", "--proxy", "caddy", "--deploy", "hetzner", "--ssr", "--pwa"}
+	if code := run(args, fake, true); code != 0 {
+		t.Fatalf("exit %d; stderr: %s", code, errBuf)
+	}
+	if fake.called {
+		t.Fatalf("prompter called, missing %q", fake.missing)
+	}
+}
+
+func TestUsageMentionsSSRAndPWA(t *testing.T) {
+	if !strings.Contains(usage, "[--ssr]") || !strings.Contains(usage, "[--pwa]") {
+		t.Fatalf("usage %q lacks --ssr/--pwa", usage)
 	}
 }

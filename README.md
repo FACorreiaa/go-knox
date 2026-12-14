@@ -15,7 +15,7 @@ Needs Go 1.26 or later; generated apps need Go 1.26.10 or later. The templates a
 ## Usage
 
 ```sh
-goknox new <dir> [--module m] [--name n] [--ui templ|inertia] [--proxy caddy] [--deploy hetzner] [-y]
+goknox new <dir> [--module m] [--name n] [--ui templ|inertia] [--proxy caddy] [--deploy hetzner] [--ssr] [--pwa] [-y]
 ```
 
 | Flag | Default | Values |
@@ -23,6 +23,8 @@ goknox new <dir> [--module m] [--name n] [--ui templ|inertia] [--proxy caddy] [-
 | `--module` | the directory name | any valid Go import path, e.g. `example.com/shop` |
 | `--name` | the directory name | free text; sets `APP_NAME` in `.env.example` (quoted as needed), the generated `README.md` title, and the `package.json` / `package-lock.json` name as an npm-safe slug (`My Shop` becomes `my-shop`). Control characters are rejected, as is any name ending in `\` and a name that contains `'` and ends with `"` (`.env` cannot hold them). |
 | `--ui` | `templ` | `templ` or `inertia` (see [UIs](#uis)) |
+| `--ssr` | off | server-side rendering; needs `--ui inertia` (goknox exits with `--ssr needs --ui inertia` otherwise) |
+| `--pwa` | off | installable app: manifest, offline page, service worker; works with either UI |
 | `--proxy` | `caddy` | `caddy` |
 | `--deploy` | `hetzner` | `hetzner` |
 
@@ -126,4 +128,4 @@ The reference app lives in `templates/templ/` (module `app`) and the overlays in
 
 Use `REF_DB_PORT=<port>` to move steps 2 and 3 to another port.
 
-To work on the Inertia UI, edit `overlays/ui/inertia/` (or the reference app, which it builds on), then run `make inertia-ref` and work in `build/inertia` like any generated app (`npm install`, `npm run dev`), or run `make inertia-test`. `build/inertia` is disposable: every `make inertia-ref` replaces it, and edits made there are lost, so copy them back into the overlay. Then `make pack` and commit the archives, as for the reference app.
+To work on the Inertia UI, edit `overlays/ui/inertia/` (or the reference app, which it builds on), then run `make inertia-ref` and work in `build/inertia` like any generated app (`npm install`, `npm run dev`), or run `make inertia-test`. To include the opt-in overlays pass materialize flags: `make inertia-test INERTIA_FLAGS="-ssr -pwa"`. `build/inertia` is disposable: every `make inertia-ref` replaces it, and edits made there are lost, so copy them back into the overlay. Then `make pack` and commit the archives, as for the reference app.

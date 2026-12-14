@@ -17,6 +17,9 @@ func TestValidate(t *testing.T) {
 		{name: "defaults", in: Options{Dir: "shop"}, want: Options{Dir: "shop", Module: "shop", AppName: "shop", UI: "templ", Proxy: "caddy", Deploy: "hetzner"}},
 		{name: "abs dir", in: Options{Dir: "/tmp/goknox-smoke"}, want: Options{Dir: "/tmp/goknox-smoke", Module: "goknox-smoke", AppName: "goknox-smoke", UI: "templ", Proxy: "caddy", Deploy: "hetzner"}},
 		{name: "inertia", in: Options{Dir: "x", UI: "inertia"}, want: Options{Dir: "x", Module: "x", AppName: "x", UI: "inertia", Proxy: "caddy", Deploy: "hetzner"}},
+		{name: "ssr with templ", in: Options{Dir: "x", UI: "templ", SSR: true}, wantErr: "--ssr needs --ui inertia", contain: true},
+		{name: "ssr default ui", in: Options{Dir: "x", SSR: true}, wantErr: "--ssr needs --ui inertia", contain: true},
+		{name: "ssr with inertia", in: Options{Dir: "x", UI: "inertia", SSR: true, PWA: true}, want: Options{Dir: "x", Module: "x", AppName: "x", UI: "inertia", Proxy: "caddy", Deploy: "hetzner", SSR: true, PWA: true}},
 		{name: "nginx", in: Options{Dir: "x", Proxy: "nginx"}, wantErr: `proxy "nginx" arrives in phase 4`},
 		{name: "k8s", in: Options{Dir: "x", Deploy: "k8s"}, wantErr: `deploy "k8s" arrives in phase 4`},
 		{name: "aws", in: Options{Dir: "x", Deploy: "aws"}, wantErr: `deploy "aws" arrives in phase 4`},
@@ -116,5 +119,18 @@ func TestDirName(t *testing.T) {
 		if o.Module != got || o.AppName != got {
 			t.Fatalf("Validate(%q) derived module %q, name %q; DirName says %q", tc.dir, o.Module, o.AppName, got)
 		}
+	}
+}
+
+func TestCheckSSR(t *testing.T) {
+	if err := CheckSSR("inertia", true); err != nil {
+		t.Errorf("inertia+ssr: %v", err)
+	}
+	if err := CheckSSR("templ", false); err != nil {
+		t.Errorf("templ without ssr: %v", err)
+	}
+	err := CheckSSR("templ", true)
+	if err == nil || !strings.Contains(err.Error(), "--ssr needs --ui inertia") {
+		t.Errorf("templ+ssr: got %v", err)
 	}
 }

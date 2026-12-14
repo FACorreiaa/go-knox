@@ -116,7 +116,12 @@ func (h huhPrompter) prompt(opts *generate.Options, missing []string, in io.Read
 				huh.NewOption("inertia", "inertia"),
 			).
 			Value(&opts.UI).
-			Validate(generate.CheckUI))
+			Validate(func(v string) error {
+				if err := generate.CheckUI(v); err != nil {
+					return err
+				}
+				return generate.CheckSSR(v, opts.SSR)
+			}))
 	}
 	if asks("proxy") {
 		fields = append(fields, huh.NewSelect[string]().
@@ -145,6 +150,23 @@ func (h huhPrompter) prompt(opts *generate.Options, missing []string, in io.Read
 			return err
 		}
 	}
+	// SSR only exists for inertia, so its confirm follows the UI answer.
+	var extras []huh.Field
+	if asks("ssr") && opts.UI == "inertia" {
+		extras = append(extras, huh.NewConfirm().
+			Title("Server-side rendering (SSR)?").
+			Value(&opts.SSR))
+	}
+	if asks("pwa") {
+		extras = append(extras, huh.NewConfirm().
+			Title("Installable app (PWA: manifest, offline page, service worker)?").
+			Value(&opts.PWA))
+	}
+	if len(extras) > 0 {
+		if err := runForm(huh.NewGroup(extras...)); err != nil {
+			return err
+		}
+	}
 	opts.Module = strings.TrimSpace(opts.Module)
 	if opts.Module == "" {
 		opts.Module = base
@@ -153,8 +175,14 @@ func (h huhPrompter) prompt(opts *generate.Options, missing []string, in io.Read
 		opts.AppName = base
 	}
 
-	summary := fmt.Sprintf("module: %s\nname: %s\nui: %s\nproxy: %s\ndeploy: %s",
-		opts.Module, opts.AppName, opts.UI, opts.Proxy, opts.Deploy)
+	yesNo := func(b bool) string {
+		if b {
+			return "yes"
+		}
+		return "no"
+	}
+	summary := fmt.Sprintf("module: %s\nname: %s\nui: %s\nproxy: %s\ndeploy: %s\nssr: %s\npwa: %s",
+		opts.Module, opts.AppName, opts.UI, opts.Proxy, opts.Deploy, yesNo(opts.SSR), yesNo(opts.PWA))
 	ok := true
 	confirm := huh.NewConfirm().
 		Title(fmt.Sprintf("Create %s?", opts.Dir)).

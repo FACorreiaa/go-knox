@@ -318,15 +318,19 @@ func readFile(t *testing.T, p string) string {
 
 func TestOverlayPrefixes(t *testing.T) {
 	for _, tc := range []struct {
-		ui   string
-		want []string
+		ui       string
+		ssr, pwa bool
+		want     []string
 	}{
-		{"templ", []string{"proxy/caddy/", "deploy/hetzner/"}},
-		{"inertia", []string{"ui/inertia/", "proxy/caddy/", "deploy/hetzner/"}},
+		{"templ", false, false, []string{"proxy/caddy/", "deploy/hetzner/"}},
+		{"inertia", false, false, []string{"ui/inertia/", "proxy/caddy/", "deploy/hetzner/"}},
+		{"templ", false, true, []string{"pwa/shared/", "pwa/templ/", "proxy/caddy/", "deploy/hetzner/"}},
+		{"inertia", true, true, []string{"ui/inertia/", "ssr/", "pwa/shared/", "pwa/inertia/", "proxy/caddy/", "deploy/hetzner/"}},
+		{"inertia", true, false, []string{"ui/inertia/", "ssr/", "proxy/caddy/", "deploy/hetzner/"}},
 	} {
-		got := overlayPrefixes(Options{UI: tc.ui, Proxy: "caddy", Deploy: "hetzner"})
+		got := overlayPrefixes(Options{UI: tc.ui, SSR: tc.ssr, PWA: tc.pwa, Proxy: "caddy", Deploy: "hetzner"})
 		if strings.Join(got, " ") != strings.Join(tc.want, " ") {
-			t.Errorf("ui %s: got %q, want %q", tc.ui, got, tc.want)
+			t.Errorf("ui %s ssr %v pwa %v: got %q, want %q", tc.ui, tc.ssr, tc.pwa, got, tc.want)
 		}
 	}
 }

@@ -50,9 +50,11 @@ ref-test: ref-db
 # module and app name "app" like the reference app. Replaces $(INERTIA_DIR).
 # Fails if overlays/ui/inertia does not exist.
 INERTIA_DIR := build/inertia
+# Extra materialize flags, e.g. make inertia-test INERTIA_FLAGS="-ssr -pwa".
+INERTIA_FLAGS ?=
 
 inertia-ref:
-	go run ./internal/materialize -ui inertia -out $(INERTIA_DIR)
+	go run ./internal/materialize -ui inertia $(INERTIA_FLAGS) -out $(INERTIA_DIR)
 
 # Test the materialised Inertia app (needs Postgres, same rules as ref-test):
 # npm ci, templ generate, vet, go mod tidy -diff, the version-parity check

@@ -13,6 +13,10 @@ import (
 type Options struct {
 	Dir, Module, AppName, UI, Proxy, Deploy string
 
+	// SSR adds server-side rendering (Inertia only); PWA adds the manifest,
+	// offline page and service worker.
+	SSR, PWA bool
+
 	// devUI skips CheckUI so that a ui overlay the CLI does not offer yet (a
 	// new ui while it is being built, or a test fixture) can be generated.
 	// Only RunArchives (the dev entry point used by internal/materialize) and
@@ -54,6 +58,9 @@ func (o *Options) Validate() error {
 	} else if err := CheckUI(o.UI); err != nil {
 		return err
 	}
+	if err := CheckSSR(o.UI, o.SSR); err != nil {
+		return err
+	}
 	if err := CheckProxy(o.Proxy); err != nil {
 		return err
 	}
@@ -89,6 +96,15 @@ func CheckUI(v string) error {
 	default:
 		return fmt.Errorf("unknown ui %q", v)
 	}
+}
+
+// CheckSSR reports why ssr cannot be combined with ui, or nil: server-side
+// rendering exists for Inertia only.
+func CheckSSR(ui string, ssr bool) error {
+	if ssr && ui != "inertia" {
+		return fmt.Errorf("--ssr needs --ui inertia (ui is %q)", ui)
+	}
+	return nil
 }
 
 // checkSegment rejects a value that is not a single, plain path segment, as

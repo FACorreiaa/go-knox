@@ -178,3 +178,46 @@ func TestMaterializeFailureKeepsPreviousOutput(t *testing.T) {
 		t.Errorf("temp dir left behind: %v", ents)
 	}
 }
+
+func TestMaterializePassesSSRAndPWA(t *testing.T) {
+	root := fixtureRepo(t)
+	writeFiles(t, root, map[string]string{
+		"overlays/ui/inertia/ui.txt":           "ui\n",
+		"overlays/ssr/ssr.txt":                 "ssr\n",
+		"overlays/pwa/shared/pwa-shared.txt":   "shared\n",
+		"overlays/pwa/inertia/pwa-inertia.txt": "inertia\n",
+	})
+	out := filepath.Join(t.TempDir(), "build", "i")
+	if err := materializeFlags(root, "inertia", out, true, true); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"ui.txt", "ssr.txt", "pwa-shared.txt", "pwa-inertia.txt"} {
+		if !exists(filepath.Join(out, p)) {
+			t.Errorf("%s missing", p)
+		}
+	}
+	// -ssr needs the inertia ui.
+	err := materializeFlags(root, "templ", filepath.Join(t.TempDir(), "o"), true, false)
+	if err == nil || !strings.Contains(err.Error(), "--ssr needs --ui inertia") {
+		t.Errorf("-ssr with templ: got %v", err)
+	}
+}
+
+func TestMaterializeMissingSSRAndPWAOverlays(t *testing.T) {
+	root := fixtureRepo(t)
+	writeFiles(t, root, map[string]string{"overlays/ui/inertia/ui.txt": "ui\n", "overlays/pwa/shared/s.txt": "s\n"})
+	for _, tc := range []struct {
+		ui       string
+		ssr, pwa bool
+		want     string
+	}{
+		{"inertia", true, false, filepath.Join("overlays", "ssr")},
+		{"inertia", false, true, filepath.Join("overlays", "pwa", "inertia")},
+		{"templ", false, true, filepath.Join("overlays", "pwa", "templ")},
+	} {
+		err := materializeFlags(root, tc.ui, filepath.Join(t.TempDir(), "o"), tc.ssr, tc.pwa)
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%+v: got %v", tc, err)
+		}
+	}
+}

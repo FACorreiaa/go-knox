@@ -33,12 +33,19 @@ func RunArchives(opts Options, templ, overlays []byte, out io.Writer) error {
 }
 
 // overlayPrefixes lists the overlay archive prefixes runFrom applies, in
-// order: ui (none for templ, which is the base), then proxy, then deploy.
+// order: ui (none for templ, which is the base), ssr, pwa (shared, then the
+// ui's own), then proxy, then deploy.
 // This is the one place the order lives.
 func overlayPrefixes(o Options) []string {
 	var p []string
 	if o.UI != "templ" {
 		p = append(p, "ui/"+o.UI+"/")
+	}
+	if o.SSR {
+		p = append(p, "ssr/")
+	}
+	if o.PWA {
+		p = append(p, "pwa/shared/", "pwa/"+o.UI+"/")
 	}
 	return append(p, "proxy/"+o.Proxy+"/", "deploy/"+o.Deploy+"/")
 }

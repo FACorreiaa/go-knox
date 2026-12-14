@@ -14,7 +14,9 @@
 // CLI does not offer yet (a new overlay while it is being built) can still be
 // materialised.
 // Because of that bypass this tool checks itself that overlays/ui/<ui> exists
-// (any ui other than templ, which is the base) and fails if it does not.
+// (any ui other than templ, which is the base) and fails if it does not. The
+// same goes for overlays/ssr with -ssr and overlays/pwa/shared plus
+// overlays/pwa/<ui> with -pwa. -ssr still needs -ui inertia (generate.CheckSSR).
 package main
 
 import (
@@ -36,17 +38,26 @@ func main() {
 	root := flag.String("root", ".", "goknox repository root (holds templates/templ and overlays)")
 	ui := flag.String("ui", "inertia", "ui overlay to apply (templ applies none)")
 	out := flag.String("out", "", "output directory; replaced if it exists")
+	ssr := flag.Bool("ssr", false, "apply overlays/ssr (needs -ui inertia)")
+	pwa := flag.Bool("pwa", false, "apply overlays/pwa/shared and overlays/pwa/<ui>")
 	flag.Parse()
-	if err := materialize(*root, *ui, *out); err != nil {
+	if err := materializeFlags(*root, *ui, *out, *ssr, *pwa); err != nil {
 		fmt.Fprintln(os.Stderr, "materialize:", err)
 		os.Exit(1)
 	}
-	fmt.Printf("materialize: ui %s from the working tree into %s\n", *ui, *out)
+	fmt.Printf("materialize: ui %s (ssr %v, pwa %v) from the working tree into %s\n", *ui, *ssr, *pwa, *out)
 }
 
 func materialize(root, ui, out string) error {
+	return materializeFlags(root, ui, out, false, false)
+}
+
+func materializeFlags(root, ui, out string, ssr, pwa bool) error {
 	if ui == "" || ui == "." || ui == ".." || strings.ContainsAny(ui, `/\`) {
 		return fmt.Errorf("invalid ui %q", ui)
+	}
+	if err := generate.CheckSSR(ui, ssr); err != nil {
+		return err
 	}
 	if out == "" {
 		return errors.New("-out is required")
@@ -90,6 +101,20 @@ func materialize(root, ui, out string) error {
 		}
 	}
 
+	var need []string
+	if ssr {
+		need = append(need, "ssr")
+	}
+	if pwa {
+		need = append(need, "pwa/shared", "pwa/"+ui)
+	}
+	for _, n := range need {
+		dir := filepath.Join(ovl, filepath.FromSlash(n))
+		if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+			return fmt.Errorf("overlay %s not found; materialise needs overlays/%s", dir, n)
+		}
+	}
+
 	var templ, overlays bytes.Buffer
 	if err := pack.Pack(ref, &templ, pack.DefaultExclude); err != nil {
 		return fmt.Errorf("pack %s: %w", ref, err)
@@ -110,7 +135,7 @@ func materialize(root, ui, out string) error {
 	}
 	defer os.RemoveAll(tmp)
 	gen := filepath.Join(tmp, "app")
-	opts := generate.Options{Dir: gen, Module: "app", AppName: "app", UI: ui}
+	opts := generate.Options{Dir: gen, Module: "app", AppName: "app", UI: ui, SSR: ssr, PWA: pwa}
 	if err := generate.RunArchives(opts, templ.Bytes(), overlays.Bytes(), io.Discard); err != nil {
 		return err
 	}
