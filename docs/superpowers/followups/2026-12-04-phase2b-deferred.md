@@ -6,7 +6,7 @@ Recorded at the end of phase 2b (events, listeners, broadcasting). Plan:
 ## Rulings made during execution (supersede the plan where they differ)
 
 1. `tests.Client.StopHub()` (and `Services.StopHub()`) added so feature tests can stop a client's hub.
-2. `-race` runs only on `internal/broadcast`; feature tests run without it because of a pre-existing scs memstore race (present before 2b). **Resolved 2026-12-14:** the memstore race is gone (no `StopCleanup` call), and `go test -race ./...` reports no races; it is still not in CI, because the per-IP throttle tests are timing-sensitive under `-race`.
+2. `-race` runs only on `internal/broadcast`; feature tests run without it because of a pre-existing scs memstore race (present before 2b). **Resolved 2026-12-14:** the memstore race is gone (no `StopCleanup` call), and `go test -race ./...` reports no races; it is still not in CI, because the per-IP throttle tests are timing-sensitive under `-race`. **Later the same day:** the throttles read `Services.Now`, which `tests.New` stops, so no limit refills mid-test; `ref-test` and `inertia-test` run `go test -race`.
 3. The hub reconnect test terminates only hub backends in `current_database()` (dev and test share one Postgres server).
 4. Cursor = the larger of `Last-Event-ID` and `?last_event_id=` (not "query wins"): native EventSource reconnects keep the stale query and send the newer header.
 5. `lastSent` starts at the cursor, so late live deliveries at or below it are dropped.

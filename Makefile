@@ -40,10 +40,11 @@ ref-db:
 		cd $(REF) && DB_PORT=$(REF_DB_PORT) docker compose -p goknox-ref up -d --wait db; \
 	fi
 
-# Test the reference app itself (needs Postgres, see ref-db above).
+# Test the reference app itself (needs Postgres, see ref-db above), with the
+# race detector (it needs cgo, which the Go toolchain has on Linux and macOS).
 ref-test: ref-db
 	cd $(REF) && go tool templ generate && \
-		TEST_DATABASE_URL="$${TEST_DATABASE_URL:-$(REF_TEST_DATABASE_URL)}" go test -p 1 ./...
+		TEST_DATABASE_URL="$${TEST_DATABASE_URL:-$(REF_TEST_DATABASE_URL)}" go test -race -p 1 ./...
 
 # Materialise the reference app plus overlays/ui/inertia from the working tree
 # (uncommitted edits included, no make pack needed) into $(INERTIA_DIR), with
@@ -59,7 +60,7 @@ inertia-ref:
 # Test the materialised Inertia app (needs Postgres, same rules as ref-test):
 # npm ci, templ generate, vet, go mod tidy -diff, the version-parity check
 # (every module templates/templ/go.mod requires is required at the same
-# version), go test, tsc --noEmit, the JS unit tests (npm test) and vp build.
+# version), go test -race, tsc --noEmit, the JS unit tests (npm test) and vp build.
 # INERTIA_SKIP_WEB=1 skips the frontend steps (npm ci, tsc, npm test,
 # vp build) for a Go-only run.
 inertia-test: ref-db inertia-ref
@@ -71,7 +72,7 @@ inertia-test: ref-db inertia-ref
 	cd $(INERTIA_DIR) && go tool templ generate && go vet ./... && go mod tidy -diff
 	go run ./internal/modparity $(REF)/go.mod $(INERTIA_DIR)/go.mod
 	cd $(INERTIA_DIR) && \
-		TEST_DATABASE_URL="$${TEST_DATABASE_URL:-$(REF_TEST_DATABASE_URL)}" go test -p 1 ./...
+		TEST_DATABASE_URL="$${TEST_DATABASE_URL:-$(REF_TEST_DATABASE_URL)}" go test -race -p 1 ./...
 	@if [ "$${INERTIA_SKIP_WEB:-}" != 1 ]; then \
 		cd $(INERTIA_DIR) && npx tsc --noEmit && npm test && npx vp build; \
 	fi
