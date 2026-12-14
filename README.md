@@ -100,4 +100,6 @@ See [docs/developing.md](docs/developing.md). The design that started it is in [
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+goknox itself is MIT. See [LICENSE](LICENSE).
+
+The code `goknox new` writes into your project is yours to use on any terms you choose: change it, sell it, relicense it. You don't need to keep goknox's copyright notice or credit goknox.
