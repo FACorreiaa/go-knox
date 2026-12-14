@@ -6,7 +6,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io"
+	"math"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -63,6 +65,32 @@ func newThrottleStore(now func() time.Time, limit int, per time.Duration) *throt
 
 // Allow takes one token from key's bucket, reporting whether there was one.
 func (s *throttleStore) Allow(key string) (bool, error) {
+	_, ok := s.take(key)
+	return ok, nil
+}
+
+// AllowContext is Allow plus the headers Echo's own store sets:
+// X-RateLimit-Limit and X-RateLimit-Remaining, and Retry-After (seconds)
+// when the request is refused.
+func (s *throttleStore) AllowContext(c *echo.Context, key string) (bool, error) {
+	b, ok := s.take(key)
+	h := c.Response().Header()
+	h.Set(middleware.HeaderXRateLimitLimit, strconv.Itoa(s.burst))
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t := s.now()
+	h.Set(middleware.HeaderXRateLimitRemaining, strconv.Itoa(max(int(math.Floor(b.TokensAt(t))), 0)))
+	if !ok {
+		r := b.ReserveN(t, 1)
+		if d := r.DelayFrom(t); d > 0 {
+			h.Set(echo.HeaderRetryAfter, strconv.Itoa(int(math.Ceil(d.Seconds()))))
+		}
+		r.CancelAt(t)
+	}
+	return ok, nil
+}
+
+func (s *throttleStore) take(key string) (*bucket, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t := s.now()
@@ -80,7 +108,7 @@ func (s *throttleStore) Allow(key string) (bool, error) {
 		}
 		s.lastSweep = t
 	}
-	return b.AllowN(t, 1), nil
+	return b, b.AllowN(t, 1)
 }
 
 // KeyIP keys a throttle on the client IP.
