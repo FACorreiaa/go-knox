@@ -345,6 +345,77 @@ func TestRunRealAssetsSSR(t *testing.T) {
 	})
 }
 
+// --pwa adds the browser side on top of the server side: head tags in the
+// layout of either UI, and the PWA routes only with the flag.
+func TestRunRealAssetsPWA(t *testing.T) {
+	gen := func(t *testing.T, ui string, pwa bool) string {
+		t.Helper()
+		target := filepath.Join(t.TempDir(), "shop")
+		o := Options{Dir: target, Module: "example.com/shop", AppName: "Shop", UI: ui, PWA: pwa}
+		if err := runFrom(o, assets.Templ, assets.Overlays, &bytes.Buffer{}); err != nil {
+			t.Fatal(err)
+		}
+		return target
+	}
+	read := func(t *testing.T, target, p string) string {
+		t.Helper()
+		b, err := os.ReadFile(filepath.Join(target, filepath.FromSlash(p)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	has := func(target, p string) bool {
+		_, err := os.Stat(filepath.Join(target, filepath.FromSlash(p)))
+		return err == nil
+	}
+
+	t.Run("templ pwa", func(t *testing.T) {
+		target := gen(t, "templ", true)
+		if s := read(t, target, "views/layouts/head_extras.templ"); !strings.Contains(s, `rel="manifest"`) {
+			t.Error("views/layouts/head_extras.templ lacks rel=\"manifest\"")
+		}
+		if s := read(t, target, "routes/pwa.go"); !strings.Contains(s, "/sw.js") {
+			t.Error("routes/pwa.go lacks /sw.js")
+		}
+		if s := read(t, target, "resources/js/pwa.ts"); !strings.Contains(s, "/sw.js") {
+			t.Error("resources/js/pwa.ts does not register /sw.js")
+		}
+		if has(target, "views/head_extras.html") {
+			t.Error("views/head_extras.html generated for templ")
+		}
+	})
+
+	t.Run("inertia pwa", func(t *testing.T) {
+		target := gen(t, "inertia", true)
+		if s := read(t, target, "views/head_extras.html"); !strings.Contains(s, `rel="manifest"`) {
+			t.Error("views/head_extras.html lacks rel=\"manifest\"")
+		}
+		if has(target, "views/layouts") {
+			t.Error("views/layouts generated for inertia")
+		}
+	})
+
+	t.Run("no pwa", func(t *testing.T) {
+		for _, ui := range []string{"templ", "inertia"} {
+			target := gen(t, ui, false)
+			if s := read(t, target, "routes/pwa.go"); strings.Contains(s, "/sw.js") {
+				t.Errorf("%s: routes/pwa.go has /sw.js without --pwa", ui)
+			}
+			head := "views/layouts/head_extras.templ"
+			if ui == "inertia" {
+				head = "views/head_extras.html"
+			}
+			if s := read(t, target, head); strings.Contains(s, `rel="manifest"`) {
+				t.Errorf("%s: %s has a manifest link without --pwa", ui, head)
+			}
+			if has(target, "docs/pwa.md") {
+				t.Errorf("%s: docs/pwa.md generated without --pwa", ui)
+			}
+		}
+	})
+}
+
 // moveEntries rolls back what it already moved when a later rename fails.
 func TestMoveEntriesRollsBack(t *testing.T) {
 	src := writeTree(t, map[string]string{"a": "a", "b/x": "x"})

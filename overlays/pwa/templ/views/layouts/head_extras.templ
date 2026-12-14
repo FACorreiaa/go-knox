@@ -1,0 +1,9 @@
+package layouts
+
+// PWA head tags. The theme colour is also in the manifest handler
+// (handlers/pwa); change both together.
+templ headExtras() {
+	<link rel="manifest" href="/manifest.webmanifest"/>
+	<meta name="theme-color" content="#4f46e5"/>
+	<link rel="apple-touch-icon" href="/pwa/apple-touch-icon.png"/>
+}

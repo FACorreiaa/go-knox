@@ -346,11 +346,10 @@ func TestInertiaFailuresWithoutReferer(t *testing.T) {
 	}), "/login")
 }
 
-// A generated app without --pwa links no manifest; the favicon stays. This
-// is a full (non-Inertia) page load, so it renders views/app.html.
-func TestLoginPageHasNoManifestLink(t *testing.T) {
+// The login page links the favicon. (That a plain app links no manifest is
+// checked by the generator test and scripts/e2e.sh: --pwa adds one.)
+// This is a full (non-Inertia) page load, so it renders views/app.html.
+func TestLoginPageLinksFavicon(t *testing.T) {
 	c := tests.New(t)
-	c.Get("/login").AssertOK().
-		AssertSee(`<link rel="icon" href="/favicon.ico">`).
-		AssertDontSee(`rel="manifest"`)
+	c.Get("/login").AssertOK().AssertSee(`<link rel="icon" href="/favicon.ico">`)
 }

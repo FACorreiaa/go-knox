@@ -6,11 +6,15 @@
 #
 #   templ         --ui templ          goknox-e2e               port 54339, serves 127.0.0.1:18089
 #   inertia       --ui inertia        goknox-e2e-inertia       port 54349, serves 127.0.0.1:18099
-#   inertia-full  --ui inertia --ssr  goknox-e2e-inertia-full  port 54369, serves 127.0.0.1:18119,
+#   templ-pwa     --ui templ --pwa    goknox-e2e-templ-pwa     port 54359, serves 127.0.0.1:18109
+#   inertia-full  --ui inertia --ssr --pwa
+#                                     goknox-e2e-inertia-full  port 54369, serves 127.0.0.1:18119,
 #                                     SSR container on 127.0.0.1:18714
 #
 # A run with --ssr also builds Dockerfile.ssr, runs the SSR server and checks
-# that every page component renders on the server.
+# that every page component renders on the server. A run with --pwa checks the
+# manifest, the head tags and the service worker; a plain run checks that none
+# of them is there.
 #
 # Each run's database, containers and images are removed when it ends, and
 # again on exit, pass or fail.
@@ -26,7 +30,8 @@ NAME='My "Shop"'
 RUNS=(
 	"templ templ - goknox-e2e 54339 127.0.0.1:18089"
 	"inertia inertia - goknox-e2e-inertia 54349 127.0.0.1:18099"
-	"inertia-full inertia --ssr goknox-e2e-inertia-full 54369 127.0.0.1:18119"
+	"templ-pwa templ --pwa goknox-e2e-templ-pwa 54359 127.0.0.1:18109"
+	"inertia-full inertia --ssr,--pwa goknox-e2e-inertia-full 54369 127.0.0.1:18119"
 )
 
 # The SSR container's host address, for runs with --ssr.
@@ -170,6 +175,8 @@ run_ui() (
 	SERVE_ADDR=$6
 	SSR=0
 	case ",$3," in *,--ssr,*) SSR=1 ;; esac
+	PWA=0
+	case ",$3," in *,--pwa,*) PWA=1 ;; esac
 	export DATABASE_URL="postgres://postgres:postgres@localhost:${DB_PORT}/app?sslmode=disable"
 	export TEST_DATABASE_URL="postgres://postgres:postgres@localhost:${DB_PORT}/app_test?sslmode=disable"
 	DIR="$TMP/$RUN"
@@ -293,6 +300,25 @@ run_ui() (
 		contains "$login" '<div id="app">' "GET /login"
 	else
 		contains "$login" 'action="/login"' "GET /login"
+	fi
+	if [ "$PWA" = 1 ]; then
+		step "pwa: manifest, head tags, service worker"
+		contains "$(curl -fsS "http://$SERVE_ADDR/manifest.webmanifest")" '"name":"My \"Shop\""' "GET /manifest.webmanifest"
+		contains "$login" 'rel="manifest"' "GET /login"
+		asset=$(node -p 'Object.values(require("./public/build/manifest.json"))[0].file')
+		sw=$(curl -fsS "http://$SERVE_ADDR/sw.js")
+		contains "$sw" "/build/$asset" "GET /sw.js"
+	else
+		step "no pwa: no manifest link, no service worker"
+		if grep -qF 'rel="manifest"' <<<"$login"; then
+			echo 'e2e: GET /login has rel="manifest" without --pwa' >&2
+			exit 1
+		fi
+		code=$(curl -sS -o /dev/null -w '%{http_code}' "http://$SERVE_ADDR/sw.js")
+		if [ "$code" != 404 ]; then
+			echo "e2e: GET /sw.js is $code without --pwa, want 404" >&2
+			exit 1
+		fi
 	fi
 	kill "$(cat "$DIR/server.pid")"
 	wait 2>/dev/null || true
