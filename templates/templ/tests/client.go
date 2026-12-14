@@ -92,10 +92,32 @@ type Client struct {
 	svc     *services.Services
 	loginAs *sync.Once    // shared by clones, which share e
 	srv     *sharedServer // shared by clones; see Server
+	clock   *clock        // the throttles' clock; shared by clones
+}
+
+// clock is a stopped clock: the throttles see no time pass unless a test
+// calls Advance, so a limit test never depends on how fast the machine is.
+type clock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func (k *clock) Now() time.Time {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.t
+}
+
+// Advance moves the throttles' clock forward by d.
+func (c *Client) Advance(d time.Duration) {
+	c.clock.mu.Lock()
+	defer c.clock.mu.Unlock()
+	c.clock.t = c.clock.t.Add(d)
 }
 
 // New builds the app against the test database. Requests carry
-// Sec-Fetch-Site: same-origin unless WithoutFetchMetadata is used.
+// Sec-Fetch-Site: same-origin unless WithoutFetchMetadata is used. The
+// throttles run on a stopped clock; see Advance.
 func New(t *testing.T, opts ...Option) *Client {
 	t.Helper()
 	pool := DB(t)
@@ -113,6 +135,8 @@ func New(t *testing.T, opts ...Option) *Client {
 	if err := s.StartHub(hubCtx); err != nil {
 		t.Fatalf("broadcast hub: %v", err)
 	}
+	clk := &clock{t: time.Now()}
+	s.Now = clk.Now
 	for _, o := range opts {
 		o(s)
 	}
@@ -131,6 +155,7 @@ func New(t *testing.T, opts ...Option) *Client {
 		svc:     s,
 		loginAs: &sync.Once{},
 		srv:     &sharedServer{},
+		clock:   clk,
 	}
 }
 

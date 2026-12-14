@@ -22,7 +22,7 @@ func API(g *echo.Group, s *services.Services) {
 	})
 
 	// Throttle stores are created here, so each server has its own counters.
-	g.POST("/tokens", api.CreateToken(s), web.Throttle(5, time.Minute, web.KeyIP))
+	g.POST("/tokens", api.CreateToken(s), web.Throttle(s.Now, 5, time.Minute, web.KeyIP))
 
 	token := auth.RequireToken(s.DB)
 	g.DELETE("/tokens/current", api.RevokeCurrentToken(s), token)

@@ -40,9 +40,10 @@ type Services struct {
 	Events    *events.Dispatcher
 	Broadcast *broadcast.Broadcaster
 	Channels  *broadcast.Channels
-	Hub       *broadcast.Hub // nil until StartHub
-	Workflows dbos.Client    // enqueues and inspects workflows; nil when none was set (route:list)
-	UI        UI             // what the user interface adds; see ui.go
+	Hub       *broadcast.Hub   // nil until StartHub
+	Workflows dbos.Client      // enqueues and inspects workflows; nil when none was set (route:list)
+	UI        UI               // what the user interface adds; see ui.go
+	Now       func() time.Time // the throttles' clock; tests replace it before building the server
 
 	closers []func()
 	stopHub func()
@@ -73,7 +74,7 @@ func New(cfg config.Config, db *pgxpool.Pool, queue *river.Client[pgx.Tx], log *
 		log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
 	b := broadcast.New(db, queue)
-	s := &Services{Config: cfg, DB: db, Queue: queue, Log: log, Broadcast: b, Channels: broadcast.NewChannels(), Events: events.New(queue, b, log)}
+	s := &Services{Config: cfg, DB: db, Queue: queue, Log: log, Broadcast: b, Channels: broadcast.NewChannels(), Events: events.New(queue, b, log), Now: time.Now}
 
 	// scs.New also makes a default in-memory store whose cleanup goroutine
 	// runs once a minute and is never stopped: one idle goroutine per New.

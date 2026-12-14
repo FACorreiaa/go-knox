@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"sync"
 	"testing"
+	"time"
 
 	"app/tests"
 )
@@ -22,23 +22,22 @@ func TestLoginRateLimited(t *testing.T) {
 
 func TestLoginRateLimitedPerIP(t *testing.T) {
 	c := tests.New(t)
-	// Each attempt runs bcrypt, and the 30/min bucket refills one slot every
-	// 2s, so send the first 30 at once to stay well inside that window.
-	var wg sync.WaitGroup
-	codes := make(chan int, 30)
 	for i := 0; i < 30; i++ {
-		wg.Go(func() {
-			codes <- c.PostForm("/login", loginForm(fmt.Sprintf("user%d@example.com", i), "bad")).Code
-		})
-	}
-	wg.Wait()
-	close(codes)
-	for code := range codes {
-		if code == http.StatusTooManyRequests {
-			t.Fatal("attempt within the IP limit was throttled")
-		}
+		assertNotThrottled(t, c.PostForm("/login", loginForm(fmt.Sprintf("user%d@example.com", i), "bad")))
 	}
 	c.PostForm("/login", loginForm("user30@example.com", "bad")).AssertStatus(http.StatusTooManyRequests)
+}
+
+// The throttle refills over its window, on the clock tests control.
+func TestLoginThrottleRefills(t *testing.T) {
+	c := tests.New(t)
+	for i := 0; i < 5; i++ {
+		assertNotThrottled(t, c.PostForm("/login", loginForm("x@example.com", "bad")))
+	}
+	c.PostForm("/login", loginForm("x@example.com", "bad")).AssertStatus(http.StatusTooManyRequests)
+	c.Advance(12 * time.Second) // 5 a minute: one slot back every 12s
+	assertNotThrottled(t, c.PostForm("/login", loginForm("x@example.com", "bad")))
+	c.PostForm("/login", loginForm("x@example.com", "bad")).AssertStatus(http.StatusTooManyRequests)
 }
 
 func TestLogout(t *testing.T) {

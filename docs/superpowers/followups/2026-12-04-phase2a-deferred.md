@@ -28,5 +28,5 @@ Minor findings from the per-task and whole-branch reviews of phase 2a, left for 
 - Task 9: minor (deferred): AGENTS mail how-to lacks render pointer; profiles ["disabled"] rationale unexplained
 - Task 9: minor (deferred): Hetzner README doesn't say later prod commands (down/logs/run) need the same -f flags
 - Final re-review: internal/web/errors.go logs URL.Path on panic, so a panic in the /reset-password/:token handler would log the token, because the RequestLogger redaction doesn't cover the Recover path. **Resolved 2026-12-14:** the panic log uses `web.LogPath`, the same redaction as the request log (`TestPanicLogRedactsResetToken`).
-- Final re-review: TestForgotPasswordRateLimitedPerIP sends its requests one after another and could flake on a very slow machine, because the 30/min bucket refills one slot every 2 s.
+- Final re-review: TestForgotPasswordRateLimitedPerIP sends its requests one after another and could flake on a very slow machine, because the 30/min bucket refills one slot every 2 s. **Resolved 2026-12-14:** the throttles read `Services.Now`, which `tests.New` stops; a test moves it with `c.Advance`.
 - Dependency vetting: go-mail v0.8.2 is unvetted because the Sonatype checker was offline (expired token).

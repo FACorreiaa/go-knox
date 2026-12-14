@@ -8,23 +8,21 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/labstack/echo/v5"
 	"github.com/labstack/echo/v5/middleware"
+	"golang.org/x/time/rate"
 )
 
 // Throttle allows limit requests per time window for each key. The counters
 // live in memory in this process, so call Throttle once per server (inside
 // route registration), not at package level. A denied request gets a 429.
-func Throttle(limit int, per time.Duration, key func(c *echo.Context) string) echo.MiddlewareFunc {
-	store := middleware.NewRateLimiterMemoryStoreWithConfig(middleware.RateLimiterMemoryStoreConfig{
-		Rate:      float64(limit) / per.Seconds(),
-		Burst:     limit,
-		ExpiresIn: per,
-	})
+// now is the throttle's clock: services.Services.Now, which tests freeze.
+func Throttle(now func() time.Time, limit int, per time.Duration, key func(c *echo.Context) string) echo.MiddlewareFunc {
 	return middleware.RateLimiterWithConfig(middleware.RateLimiterConfig{
-		Store: store,
+		Store: newThrottleStore(now, limit, per),
 		IdentifierExtractor: func(c *echo.Context) (string, error) {
 			return key(c), nil
 		},
@@ -32,6 +30,57 @@ func Throttle(limit int, per time.Duration, key func(c *echo.Context) string) ec
 			return echo.NewHTTPError(http.StatusTooManyRequests, "Too many attempts. Please try again later.")
 		},
 	})
+}
+
+// throttleStore is Echo's in-memory rate-limiter store with a clock passed
+// in: a token bucket per key that refills limit tokens per window. Keys
+// come from requests, so a key unused for a whole window is dropped.
+type throttleStore struct {
+	mu        sync.Mutex
+	now       func() time.Time
+	rate      rate.Limit
+	burst     int
+	per       time.Duration
+	buckets   map[string]*bucket
+	lastSweep time.Time
+}
+
+type bucket struct {
+	*rate.Limiter
+	lastSeen time.Time
+}
+
+func newThrottleStore(now func() time.Time, limit int, per time.Duration) *throttleStore {
+	return &throttleStore{
+		now:       now,
+		rate:      rate.Limit(float64(limit) / per.Seconds()),
+		burst:     limit,
+		per:       per,
+		buckets:   map[string]*bucket{},
+		lastSweep: now(),
+	}
+}
+
+// Allow takes one token from key's bucket, reporting whether there was one.
+func (s *throttleStore) Allow(key string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t := s.now()
+	b, ok := s.buckets[key]
+	if !ok {
+		b = &bucket{Limiter: rate.NewLimiter(s.rate, s.burst)}
+		s.buckets[key] = b
+	}
+	b.lastSeen = t
+	if t.Sub(s.lastSweep) > s.per {
+		for k, v := range s.buckets {
+			if t.Sub(v.lastSeen) > s.per {
+				delete(s.buckets, k)
+			}
+		}
+		s.lastSweep = t
+	}
+	return b.AllowN(t, 1), nil
 }
 
 // KeyIP keys a throttle on the client IP.

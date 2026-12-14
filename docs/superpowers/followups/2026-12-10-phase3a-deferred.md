@@ -61,7 +61,7 @@ Recorded at the end of phase 3a: the shared-core refactor, the `--ui inertia` ov
 - CSRF's `form:_csrf` lookup also accepts the token from the query string. **Resolved 2026-12-14:** `_csrf` is read from the form body only (`TestCSRFTokenNotReadFromQuery`).
 - The shared throttle tests accept any status but 429 for attempts inside the limit.
 - `TestPingRequiresCSRF` asserts only "not 403" for a valid token.
-- The `TestForgotPasswordRateLimitedPerIP` timing flake (needs an injectable clock or a smaller limit).
+- The `TestForgotPasswordRateLimitedPerIP` timing flake (needs an injectable clock or a smaller limit). **Resolved 2026-12-14:** the throttles read `Services.Now`, which `tests.New` stops; a test moves it with `c.Advance`.
 - Pre-existing from 2b: the `tests.DrainJobs` flake caused by clock skew between the host and the database. Resolved 2026-12-14 (see 2026-12-14-phase3b-deferred.md).
 
 **Tests and tooling**
