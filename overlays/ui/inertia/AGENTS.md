@@ -98,4 +98,5 @@ Run with `go run . <command>` or `/app <command>` in the image. No argument mean
 - Never point tests at a real service or key; use stub servers.
 - Inertia: `c.Inertia(method, path, body)` sends a visit as the Inertia client does (JSON body, version, XSRF header); `res.AssertInertia("Component")` checks the component and returns the page object (`props`, `flash`, ...). Tests run before `vp build`, so build the server with `tests.WithServices(services.WithInertiaVersion("v1"))` when the version matters. A test that posts a form and expects to come back to it sets a same-host `Referer`, or relies on the handler's `BackOr` fallback.
 - Frontend unit tests are `*.test.ts` next to the code, run by `npm test` (`vp test`, imports from `vite-plus/test`).
+- Deploying: `docs/deploy.md` lists what any host must provide, with a worked example (compose, Caddy and Cloudflare on one machine).
 - Optional features: if `docs/ssr.md` or `docs/pwa.md` exists, this app was generated with it; read that file before changing the feature.

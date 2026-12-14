@@ -221,6 +221,9 @@ run_ui() (
 	fi
 	grep -F '"name": "my-shop"' package.json
 
+	step "compose with Caddy parses"
+	docker compose -p "$PROJECT" -f compose.yaml -f compose.caddy.yaml config --services | grep -x caddy
+
 	step "start db (project $PROJECT, port $DB_PORT)"
 	docker compose -p "$PROJECT" up -d --wait db
 

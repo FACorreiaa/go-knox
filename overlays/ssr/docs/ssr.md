@@ -50,4 +50,4 @@ Deploy the app and the SSR server from the same commit. The SSR bundle renders t
 
 ## Known constraint
 
-Cloudflare Containers (phase 4) runs one container per app, so this second, Node container has nowhere to run there. SSR is unsupported on Cloudflare Containers until phase 4 documents a workaround; leave `INERTIA_SSR_URL` unset there and the app renders on the client.
+SSR needs a second, long-running Node container beside the app. On a host that cannot run one, leave `INERTIA_SSR_URL` unset: pages then render in the browser. See `docs/deploy.md`.

@@ -18,7 +18,7 @@ Recorded at the end of phase 3b: `--ssr` (Inertia server-side rendering) and `--
 **SSR**
 - SSR client: an optional `RoundTripper` that rejects a 200 without `body`, as a blank-page guard.
 - `docs/ssr.md`: a page without `<Head title>` has no `<title>` when server-rendered.
-- Phase 4 constraint: the Cloudflare Containers deploy has no Node SSR sidecar story yet, so `--ssr` with `--deploy cloudflare` needs a design. Mention it in `docs/ssr.md` too if it is not already there.
+- ~~Phase 4 constraint: Cloudflare Containers has no Node SSR sidecar.~~ Resolved by phase 4: deployment is left open, and `docs/deploy.md` says SSR needs a second container (leave `INERTIA_SSR_URL` unset on hosts without one).
 
 **PWA**
 - `sw.js`: scope `caches.match` to the current `CACHE`, so a stale cache of an older version is never read.

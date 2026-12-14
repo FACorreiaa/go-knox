@@ -586,3 +586,95 @@ func TestDevUIMustBeSegment(t *testing.T) {
 		t.Errorf("CheckUI must still gate an unknown ui without the bypass: %v", err)
 	}
 }
+
+// docs/deploy.md is the host contract every app ships: it must name only
+// things the generated app has, for every UI and with --ssr.
+func TestDeployGuideNamesRealThings(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		o    Options
+	}{
+		{"templ", Options{UI: "templ"}},
+		{"inertia", Options{UI: "inertia"}},
+		{"inertia-ssr", Options{UI: "inertia", SSR: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			target := filepath.Join(t.TempDir(), "shop")
+			o := tc.o
+			o.Dir, o.Module, o.AppName = target, "example.com/shop", "Shop"
+			if err := runFrom(o, assets.Templ, assets.Overlays, &bytes.Buffer{}); err != nil {
+				t.Fatal(err)
+			}
+			read := func(p string) string {
+				b, err := os.ReadFile(filepath.Join(target, filepath.FromSlash(p)))
+				if err != nil {
+					t.Fatal(err)
+				}
+				return string(b)
+			}
+			guide := read("docs/deploy.md")
+
+			for _, s := range []string{
+				"## What any host must provide",
+				"## Example: one machine with compose, Caddy and Cloudflare",
+				"queue:work", "migrate", "/up", "LISTEN", "PgBouncer",
+				"APP_KEY", "APP_URL", "DATABASE_URL", "TRUSTED_PROXIES", "INERTIA_SSR_URL",
+				"compose.caddy.yaml",
+				"If the project has `compose.ssr.yaml`",
+			} {
+				if !strings.Contains(guide, s) {
+					t.Errorf("docs/deploy.md lacks %q", s)
+				}
+			}
+			for _, s := range []string{"Hetzner CX", "phase 4", "nginx", "k8s", "Cloudflare Containers"} {
+				if strings.Contains(guide, s) {
+					t.Errorf("docs/deploy.md still mentions %q", s)
+				}
+			}
+
+			// Where an env var may be defined in the generated app.
+			var known strings.Builder
+			known.WriteString(read(".env.example"))
+			for _, glob := range []string{"config/*.go", "compose*.yaml"} {
+				ms, err := filepath.Glob(filepath.Join(target, glob))
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, m := range ms {
+					b, err := os.ReadFile(m)
+					if err != nil {
+						t.Fatal(err)
+					}
+					known.Write(b)
+				}
+			}
+			allowed := map[string]bool{
+				// The guide says never to set these DBOS overrides.
+				"DBOS__APPVERSION": true,
+				"DBOS__VMID":       true,
+				// A Postgres command, not a variable.
+				"LISTEN": true,
+			}
+			if !tc.o.SSR {
+				// Named only under "If the project has compose.ssr.yaml";
+				// the inertia-ssr case checks them for real.
+				allowed["INERTIA_SSR_URL"] = true
+				allowed["INERTIA_SSR_TIMEOUT"] = true
+			}
+			for _, m := range regexp.MustCompile("`([A-Z][A-Z0-9_]{2,})`").FindAllStringSubmatch(guide, -1) {
+				if v := m[1]; !allowed[v] && !strings.Contains(known.String(), v) {
+					t.Errorf("docs/deploy.md names %s, which the app does not define", v)
+				}
+			}
+			for _, m := range regexp.MustCompile("`(compose[.a-z]*\\.yaml)`").FindAllStringSubmatch(guide, -1) {
+				f := m[1]
+				if f == "compose.override.yaml" || (f == "compose.ssr.yaml" && !tc.o.SSR) {
+					continue // one the user writes; and the conditional SSR file
+				}
+				if _, err := os.Stat(filepath.Join(target, f)); err != nil {
+					t.Errorf("docs/deploy.md names %s, which the app does not have", f)
+				}
+			}
+		})
+	}
+}

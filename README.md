@@ -91,8 +91,8 @@ Tests use a real database: `go test -p 1 ./...` against `TEST_DATABASE_URL` (def
 
 1. **Phase 1:** `goknox new` with flags, the templ reference app, Dockerfile, compose, the Caddy overlay and the Hetzner deploy guide.
 2. **Phase 2:** auth, events and listeners, broadcasting (SSE; both done), durable workflows on DBOS, and interactive prompts when flags are missing.
-3. **Phase 3 (this release):** the Inertia + React UI (`--ui inertia`).
-4. **Phase 4:** the remaining overlays: `--proxy nginx`, `--deploy k8s`, `--deploy aws` and `--deploy cloudflare`.
+3. **Phase 3:** the Inertia + React UI (`--ui inertia`), then `--ssr` and `--pwa`.
+4. **Phase 4 (this release):** deployment left open. `--proxy` and `--deploy` are gone; every app ships the Caddy files and `docs/deploy.md`, which lists what any host must provide.
 
 ## Developing goknox
 
