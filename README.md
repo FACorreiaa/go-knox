@@ -1,8 +1,17 @@
-# go-knox
+# goknox
 
-`goknox` generates Laravel-shaped Go web apps that you own outright. `goknox new` writes a complete project: routes, handlers, models, migrations, seeders, factories, queued and scheduled jobs, sessions, flash, CSRF, tests, a Dockerfile, compose and a deploy guide. The project is plain Go that imports Echo v5, pgx v5, Goose, River and templ directly (plus gonertia for the Inertia UI). There is no goknox runtime and no goknox import in the generated code, and nothing is wired by reflection or global registries. Every route, job, command, seeder and migration is listed by hand. You generate once and then own the code; goknox does not upgrade existing projects.
+```text
+ _   _   _   _   _
+| |_| |_| |_| |_| |
+|                 |
+|     goknox      |
+|      .---.      |
+|______|   |______|
+```
 
-Design and phase plan: [docs/superpowers/specs/2026-12-04-goknox-design.md](docs/superpowers/specs/2026-12-04-goknox-design.md).
+A small tool that writes a whole Go web app for you, then gets out of the way.
+
+Run `goknox new shop` and you get a project laid out the way Laravel lays things out: routes, handlers, models, migrations, jobs, mail, tests. It's written in plain Go and imports Echo, pgx, River and templ directly. There is no goknox package inside it and nothing to upgrade later. The code is yours from the first commit.
 
 ## Install
 
@@ -10,111 +19,81 @@ Design and phase plan: [docs/superpowers/specs/2026-12-04-goknox-design.md](docs
 go install github.com/FACorreiaa/go-knox/cmd/goknox@latest
 ```
 
-Needs Go 1.26 or later; generated apps need Go 1.26.10 or later. The templates are embedded in the binary, so no checkout is needed.
+You need Go 1.26 or newer. The templates are packed inside the binary, so there's nothing else to download. The apps it makes also want Node, for the frontend build, and Docker, for Postgres.
 
-## Usage
-
-```sh
-goknox new <dir> [--module m] [--name n] [--ui templ|inertia] [--ssr] [--pwa] [-y]
-```
-
-| Flag | Default | Values |
-| --- | --- | --- |
-| `--module` | the directory name | any valid Go import path, e.g. `example.com/shop` |
-| `--name` | the directory name | free text; sets `APP_NAME` in `.env.example` (quoted as needed), the generated `README.md` title, and the `package.json` / `package-lock.json` name as an npm-safe slug (`My Shop` becomes `my-shop`). Control characters are rejected, as is any name ending in `\` and a name that contains `'` and ends with `"` (`.env` cannot hold them). |
-| `--ui` | `templ` | `templ` or `inertia` (see [UIs](#uis)) |
-| `--ssr` | off | server-side rendering; needs `--ui inertia` (goknox exits with `--ssr needs --ui inertia` otherwise) |
-| `--pwa` | off | installable app: manifest, offline page, service worker; works with either UI |
-
-Flags may come before or after `<dir>`. The target must not exist or must be an empty directory. Otherwise goknox exits with `target "<dir>" exists and is not empty` and writes nothing. An invalid `--module` is rejected before anything is written.
-
-```sh
-goknox new shop --module example.com/shop
-```
-
-goknox does not pick a host. Every app ships the Dockerfile, compose, the Caddy files for running compose on one machine, and `docs/deploy.md`, which lists what any host must provide.
-
-On a terminal, `goknox new` asks for any option you did not give: the directory first, then the module and name (pre-filled from the directory), then the UI, SSR (Inertia only) and PWA. It then shows a summary and asks for confirmation. Declining exits with `goknox: aborted`, and so does Ctrl-C in the full-screen form; either way nothing is written. `-y`/`--yes`, or running without a terminal (stdin, stdout or stderr redirected, CI), skips the prompts, and missing options take their defaults. Set `ACCESSIBLE=1` for plain-text prompts instead of the full-screen form, e.g. for screen readers.
-
-## What you get
-
-```text
-shop/
-├── main.go                 # dispatches commands: serve, migrate, queue:work, db:seed, ...
-├── bootstrap/app.go        # the one place everything is wired
-├── config/                 # env-driven config (.env + environment)
-├── routes/{web,api}.go     # every route, by hand
-├── handlers/welcome/       # one package per resource
-├── models/                 # pgx models
-├── database/
-│   ├── migrations/         # Goose SQL migrations (users, sessions); migrate also applies River's schema
-│   ├── seeders/  factories/
-├── events/  routes/channels.go  # events, listeners and broadcast channels
-├── jobs/                   # River jobs and the periodic schedule (inspire)
-├── commands/               # serve, migrate, migrate:fresh, make:migration, db:seed,
-│                           # queue:work, route:list, inspire, list
-├── views/ resources/       # templ views; Tailwind v4, htmx 2, Alpine (Vite+)
-├── public/                 # favicon; Vite builds to public/build (served at /build/*)
-├── tests/                  # test helpers + feature tests (real Postgres)
-├── Dockerfile  compose.yaml  .env.example
-├── Caddyfile  compose.caddy.yaml  caddy/     # Caddy for compose on one machine
-├── docs/deploy.md  deploy/certs/            # what any host must provide
-└── AGENTS.md  README.md
-```
-
-The dashboard has a live notifications demo: a button dispatches a broadcast event and the notification appears in every open tab over SSE, with replay after a reconnect. The Templ app listens with an Alpine component, the Inertia app with a React hook (`useEventSource`).
-
-### UIs
-
-`--ui templ` (the default) renders pages on the server with templ, with htmx and Alpine in the browser; the tree above is that app. `--ui inertia` keeps the same Go side (routes, handlers, models, auth, events, broadcasting, jobs, tests) but renders every page as a React 19 component through Inertia 3 (gonertia on the server, no client-side router or JSON API): `views/pages`, `views/layouts` and `views/components` give way to `views/app.html` (the Inertia root template) and `resources/js/` (`app.tsx`, `pages/`, `layouts/`, `components/ui/`, `hooks/`), styled with Tailwind v4 and built by Vite+ with TypeScript. Mail stays templ (`views/mail`), so `go tool templ generate` is still part of the build. Its `AGENTS.md` describes pages, shared props, forms and validation errors, flash and the asset version.
-
-Postgres 18 runs in compose on `127.0.0.1:${DB_PORT:-54329}`, database `app`.
-
-## Quick start (generated app)
+## Make an app
 
 ```sh
 goknox new shop --module example.com/shop
 cd shop
 cp .env.example .env
-docker compose up -d db       # Postgres on localhost:54329
+docker compose up -d db mailpit
 npm install
 go tool templ generate
 go run . migrate
-npm run dev                   # server, queue worker and Vite, with reload
+npm run dev
 ```
 
-For the React UI add `--ui inertia` to `goknox new`; the steps are the same, and `npm test` runs the frontend unit tests in either app.
+`npm run dev` starts the server, a queue worker and Vite, and reloads them when you save. The app is on http://localhost:8080, and the mail it sends lands in Mailpit at http://localhost:8025. `go run . db:seed` adds a user, `test@example.com` with the password `password`.
 
-Tests use a real database: `go test -p 1 ./...` against `TEST_DATABASE_URL` (default `postgres://postgres:postgres@localhost:54329/app_test?sslmode=disable`, created if missing). Run the whole stack in Docker with `docker compose up -d --build`. The generated `README.md`, `AGENTS.md` and `docs/deploy.md` cover the rest.
+In a terminal, leave the flags off and goknox asks for them one at a time, then shows a summary before it writes anything.
 
-## Roadmap
+## Options
 
-1. **Phase 1:** `goknox new` with flags, the templ reference app, Dockerfile, compose, the Caddy overlay and the Hetzner deploy guide.
-2. **Phase 2:** auth, events and listeners, broadcasting (SSE; both done), durable workflows on DBOS, and interactive prompts when flags are missing.
-3. **Phase 3:** the Inertia + React UI (`--ui inertia`), then `--ssr` and `--pwa`.
-4. **Phase 4 (this release):** deployment left open. `--proxy` and `--deploy` are gone; every app ships the Caddy files and `docs/deploy.md`, which lists what any host must provide.
-
-## Developing goknox
-
-The reference app lives in `templates/templ/` (module `app`) and the overlays in `overlays/` (`ui/<name>`, `ssr`, `pwa/shared`, `pwa/<ui>`). A ui overlay (`overlays/ui/inertia`) replaces files of the reference app and lists the ones it deletes in `.goknox-remove`. Both are packed into `internal/assets/*.tar.gz`, which are committed and embedded. Only git-tracked files are packed (with a backstop that also drops `.env`, `.env.*` other than `.env.example`, `*.pem`, `*.key`, `.DS_Store` and build output), and `make pack` refuses to run while either tree holds untracked files that git does not ignore, so `git add` new template files first. After changing either, run `make pack` and commit the archives.
-
-| Target | What it does |
+| Flag | What it does |
 | --- | --- |
-| `make pack` | Regenerates the archives. The output is reproducible for a given Go version. |
-| `make pack-check` | Fails if the archives' contents (paths, modes, file hashes) differ from the sources. It compares contents rather than bytes, because gzip output depends on the Go version. CI runs this. |
-| `make test` | `go test ./...` for the CLI. |
-| `make ref-test` | Runs `templ generate` and `go test -p 1 ./...` in `templates/templ`. See the database rules below. |
-| `make ref-down` | Stops the `goknox-ref` compose database, if `ref-test` started it. |
-| `make inertia-ref` | Generates the reference app plus `overlays/ui/inertia` from the working tree (uncommitted edits included, no `make pack` needed) into `build/inertia`, with module and app name `app`. |
-| `make inertia-test` | `make inertia-ref`, then in `build/inertia`: `npm ci`, templ generate, vet, `go mod tidy -diff`, a check that its `go.mod` requires every module of `templates/templ/go.mod` at the same version, `go test -p 1 ./...` (same database rules as `ref-test`), `tsc --noEmit`, `npm test` and `vp build`. `INERTIA_SKIP_WEB=1` skips the frontend steps. |
-| `make e2e` | Runs `make pack-check`, then builds goknox and, for four runs (`--ui templ`, `--ui inertia`, `--ui templ --pwa`, and `--ui inertia --ssr --pwa`), runs `goknox new` into a temp dir, then templ generate, `npm install`, `vp build`, vet, build, migrate, `db:seed`, tests, a served `/up` and `/login`, and `docker build`. The Inertia run also checks that no templ page views or templ imports outside `views/mail` and `internal/vite` are left. The `--ssr` run also builds and runs the SSR server and checks that every page renders on the server. The `--pwa` runs check the manifest, the head tags and `/sw.js`; the plain runs check that none is there. Postgres runs as compose project `goknox-e2e` (port 54339, Templ), `goknox-e2e-inertia` (54349, Inertia), `goknox-e2e-templ-pwa` (54359, Templ with PWA) and `goknox-e2e-inertia-full` (54369, Inertia with SSR and PWA); all are removed afterwards. |
+| `--module` | The Go module path. Defaults to the directory name. |
+| `--name` | The app's name, for `.env.example`, the README and `package.json`. Defaults to the directory name. |
+| `--ui templ` | Pages rendered on the server with templ, plus htmx and Alpine. This is the default. |
+| `--ui inertia` | The same Go code, with every page a React 19 component through Inertia. |
+| `--ssr` | Server-side rendering for the Inertia UI. |
+| `--pwa` | A manifest, a service worker and an offline page. Works with either UI. |
+| `-y` | Skip the questions and use the defaults. |
 
-`make ref-test` picks its database in this order:
+The target directory has to be new or empty. If it isn't, goknox stops and writes nothing.
 
-1. `TEST_DATABASE_URL`, if it is set. No container is started.
-2. A Postgres already listening on `localhost:54329`, such as a dev container.
-3. Otherwise it starts the template's compose `db` as project `goknox-ref` on port 54329 and waits for its healthcheck. This is what CI does.
+## What's in the box
 
-Use `REF_DB_PORT=<port>` to move steps 2 and 3 to another port.
+- Accounts: register, log in, verify an email, reset a password, stay signed in, and API tokens.
+- Background jobs and a schedule on River.
+- Durable workflows on DBOS, for anything that waits days and must survive a restart.
+- Events with listeners that run at once or later on the queue.
+- Live updates over server-sent events, which catch up after a dropped connection. The dashboard has a button to try it.
+- Mail over SMTP, caught by Mailpit while you develop.
+- Migrations with goose, plus seeders and factories.
+- Tests that run against a real Postgres.
+- A Dockerfile, compose, a Caddy setup and a deploy guide.
 
-To work on the Inertia UI, edit `overlays/ui/inertia/` (or the reference app, which it builds on), then run `make inertia-ref` and work in `build/inertia` like any generated app (`npm install`, `npm run dev`), or run `make inertia-test`. To include the opt-in overlays pass materialize flags: `make inertia-test INERTIA_FLAGS="-ssr -pwa"`. `build/inertia` is disposable: every `make inertia-ref` replaces it, and edits made there are lost, so copy them back into the overlay. Then `make pack` and commit the archives, as for the reference app.
+Nothing registers itself. Every route, job, command, seeder and migration sits in a plain list, so if something exists you can find the line that added it.
+
+```text
+shop/
+├── main.go             commands: serve, migrate, queue:work, db:seed, ...
+├── bootstrap/app.go    where everything is wired together
+├── routes/             every route, by hand
+├── handlers/           one package per resource
+├── models/             queries with pgx
+├── database/           migrations, seeders, factories
+├── jobs/  workflows/   River jobs, DBOS workflows
+├── events/             events and their listeners
+├── views/  resources/  templ views, CSS and JS
+├── tests/              helpers and feature tests
+├── docs/deploy.md      what a host has to provide
+└── AGENTS.md           notes for whoever works on it next, human or not
+```
+
+## Deploying
+
+goknox doesn't choose a host. Each app has `docs/deploy.md`, which lists what any host must provide: one queue worker that is always running, migrations before new code takes traffic, a direct Postgres connection, and HTTPS. After that it walks through one way to do it: compose and Caddy on a single machine, behind Cloudflare.
+
+## Status
+
+The four planned phases are done. On every push, CI generates four apps (templ, Inertia, templ with PWA, and Inertia with SSR and PWA). For each one it runs the app's tests against Postgres, serves it, and builds its Docker image.
+
+It's still young. Known rough edges are written down in [docs/superpowers/followups](docs/superpowers/followups/), and the dependencies haven't been through a supply-chain check yet.
+
+goknox makes new apps. It won't update one you made earlier, and that's deliberate.
+
+## Working on goknox
+
+See [docs/developing.md](docs/developing.md). The design that started it is in [docs/superpowers/specs/2026-12-04-goknox-design.md](docs/superpowers/specs/2026-12-04-goknox-design.md).
