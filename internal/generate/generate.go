@@ -33,8 +33,8 @@ func RunArchives(opts Options, templ, overlays []byte, out io.Writer) error {
 }
 
 // overlayPrefixes lists the overlay archive prefixes runFrom applies, in
-// order: ui (none for templ, which is the base), ssr, pwa (shared, then the
-// ui's own), then proxy, then deploy.
+// order: ui (none for templ, which is the base), ssr, then pwa (shared, then
+// the ui's own). The Caddy files and docs/deploy.md are in the base.
 // This is the one place the order lives.
 func overlayPrefixes(o Options) []string {
 	var p []string
@@ -47,7 +47,7 @@ func overlayPrefixes(o Options) []string {
 	if o.PWA {
 		p = append(p, "pwa/shared/", "pwa/"+o.UI+"/")
 	}
-	return append(p, "proxy/"+o.Proxy+"/", "deploy/"+o.Deploy+"/")
+	return p
 }
 
 // runFrom is the testable core of Run: archives are passed in and the

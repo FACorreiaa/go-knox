@@ -13,7 +13,7 @@ import (
 	"github.com/FACorreiaa/go-knox/internal/generate"
 )
 
-const usage = `usage: goknox new <dir> [--module m] [--name n] [--ui templ|inertia] [--proxy caddy] [--deploy hetzner] [--ssr] [--pwa] [-y]
+const usage = `usage: goknox new <dir> [--module m] [--name n] [--ui templ|inertia] [--ssr] [--pwa] [-y]
 `
 
 // stderr is where run reports errors and usage; tests swap it.
@@ -25,8 +25,7 @@ var errAborted = errors.New("aborted")
 // prompter asks for the options that were not given on the command line.
 type prompter interface {
 	// Prompt edits opts in place, asking only for the fields named in missing
-	// (a subset of "dir", "module", "name", "ui", "proxy", "deploy", "ssr", "pwa", in that
-	// order), then asks for confirmation. It returns errAborted when the user
+	// (a subset of "dir", "module", "name", "ui", "ssr", "pwa", in that order), then asks for confirmation. It returns errAborted when the user
 	// declines or cancels.
 	Prompt(opts *generate.Options, missing []string) error
 }
@@ -68,8 +67,6 @@ func run(args []string, p prompter, tty bool) int {
 	fs.StringVar(&opts.Module, "module", "", "Go module path (default: directory name)")
 	fs.StringVar(&opts.AppName, "name", "", "application name (default: directory name)")
 	fs.StringVar(&opts.UI, "ui", "templ", "UI stack: templ (templ, htmx, Alpine) or inertia (Inertia, React)")
-	fs.StringVar(&opts.Proxy, "proxy", "caddy", "reverse proxy")
-	fs.StringVar(&opts.Deploy, "deploy", "hetzner", "deploy target")
 	fs.BoolVar(&opts.SSR, "ssr", false, "server-side rendering, Inertia only")
 	fs.BoolVar(&opts.PWA, "pwa", false, "installable app: manifest, offline page, service worker")
 	fs.BoolVar(&yes, "yes", false, "do not prompt; use defaults for options not given")
@@ -137,7 +134,7 @@ func missingOptions(fs *flag.FlagSet, dirGiven bool) []string {
 	given := map[string]bool{"dir": dirGiven}
 	fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
 	var missing []string
-	for _, name := range []string{"dir", "module", "name", "ui", "proxy", "deploy", "ssr", "pwa"} {
+	for _, name := range []string{"dir", "module", "name", "ui", "ssr", "pwa"} {
 		if !given[name] {
 			missing = append(missing, name)
 		}

@@ -38,10 +38,10 @@ func fixtureRepo(t *testing.T) string {
 		"overlays/ui/x/.goknox-remove":               "views/pages\nold.go\n",
 		"overlays/ui/x/web/page.go":                  "package web\n\nimport \"app/services\"\n",
 		"overlays/ui/x/node_modules/y/index.js":      "y\n",
-		"overlays/proxy/caddy/Caddyfile":             "caddy\n",
-		"overlays/deploy/hetzner/deploy/README.md":   "deploy\n",
-		".git/HEAD":                     "ref: refs/heads/main\n",
-		"internal/generate/generate.go": "package generate\n",
+		"templates/templ/Caddyfile":                  "caddy\n",
+		"templates/templ/docs/deploy.md":             "deploy\n",
+		".git/HEAD":                                  "ref: refs/heads/main\n",
+		"internal/generate/generate.go":              "package generate\n",
 	})
 	return root
 }
@@ -67,7 +67,7 @@ func TestMaterialize(t *testing.T) {
 	if !strings.Contains(string(b), `"app/services"`) {
 		t.Errorf("module app must be kept: %s", b)
 	}
-	for _, p := range []string{marker, "go.mod", "README.md", "public/build/.gitkeep", "Caddyfile", "deploy/README.md"} {
+	for _, p := range []string{marker, "go.mod", "README.md", "public/build/.gitkeep", "Caddyfile", "docs/deploy.md"} {
 		if !exists(filepath.Join(out, filepath.FromSlash(p))) {
 			t.Errorf("%s missing", p)
 		}
@@ -100,7 +100,7 @@ func TestMaterializeTemplNeedsNoUIOverlay(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !exists(filepath.Join(out, "old.go")) || exists(filepath.Join(out, "web")) {
-		t.Error("templ must be the base plus proxy and deploy only")
+		t.Error("templ must be the base only")
 	}
 }
 

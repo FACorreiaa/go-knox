@@ -123,28 +123,6 @@ func (h huhPrompter) prompt(opts *generate.Options, missing []string, in io.Read
 				return generate.CheckSSR(v, opts.SSR)
 			}))
 	}
-	if asks("proxy") {
-		fields = append(fields, huh.NewSelect[string]().
-			Title("Reverse proxy").
-			Options(
-				huh.NewOption("caddy", "caddy"),
-				huh.NewOption("nginx (phase 4)", "nginx"),
-			).
-			Value(&opts.Proxy).
-			Validate(generate.CheckProxy))
-	}
-	if asks("deploy") {
-		fields = append(fields, huh.NewSelect[string]().
-			Title("Deploy target").
-			Options(
-				huh.NewOption("hetzner", "hetzner"),
-				huh.NewOption("k8s (phase 4)", "k8s"),
-				huh.NewOption("aws (phase 4)", "aws"),
-				huh.NewOption("cloudflare (phase 4)", "cloudflare"),
-			).
-			Value(&opts.Deploy).
-			Validate(generate.CheckDeploy))
-	}
 	if len(fields) > 0 {
 		if err := runForm(huh.NewGroup(fields...)); err != nil {
 			return err
@@ -181,8 +159,8 @@ func (h huhPrompter) prompt(opts *generate.Options, missing []string, in io.Read
 		}
 		return "no"
 	}
-	summary := fmt.Sprintf("module: %s\nname: %s\nui: %s\nproxy: %s\ndeploy: %s\nssr: %s\npwa: %s",
-		opts.Module, opts.AppName, opts.UI, opts.Proxy, opts.Deploy, yesNo(opts.SSR), yesNo(opts.PWA))
+	summary := fmt.Sprintf("module: %s\nname: %s\nui: %s\nssr: %s\npwa: %s",
+		opts.Module, opts.AppName, opts.UI, yesNo(opts.SSR), yesNo(opts.PWA))
 	ok := true
 	confirm := huh.NewConfirm().
 		Title(fmt.Sprintf("Create %s?", opts.Dir)).

@@ -70,13 +70,13 @@ func TestRunGenerates(t *testing.T) {
 		"package.json": "{\n  \"name\": \"app\",\n  \"version\": \"1.0.0\"\n}\n",
 	})
 	overlays := archive(t, map[string]string{
-		"proxy/caddy/Caddyfile":           "caddy\n",
-		"proxy/other/Nope":                "no\n",
-		"deploy/hetzner/deploy/README.md": "deploy\n",
+		"pwa/shared/Caddyfile":       "caddy\n",
+		"ui/other/Nope":              "no\n",
+		"pwa/templ/deploy/README.md": "deploy\n",
 	})
 	target := filepath.Join(t.TempDir(), "shop")
 	var out bytes.Buffer
-	if err := runFrom(Options{Dir: target, Module: "example.com/shop"}, templ, overlays, &out); err != nil {
+	if err := runFrom(Options{Dir: target, Module: "example.com/shop", PWA: true}, templ, overlays, &out); err != nil {
 		t.Fatal(err)
 	}
 	read := func(p string) string {
@@ -105,7 +105,7 @@ func TestRunGenerates(t *testing.T) {
 		t.Error("overlay missing")
 	}
 	if _, err := os.Stat(filepath.Join(target, "Nope")); err == nil {
-		t.Error("other proxy overlay copied")
+		t.Error("another ui's overlay copied")
 	}
 	if !strings.Contains(out.String(), "cd "+target) || !strings.Contains(out.String(), "npm run dev") {
 		t.Errorf("next steps: %q", out.String())
@@ -144,9 +144,9 @@ func TestRunIntoCurrentEmptyDir(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Chdir(target)
-	templ := archive(t, map[string]string{"go.mod": "module app\n", "x/x.go": "package x\n"})
+	templ := archive(t, map[string]string{"go.mod": "module app\n", "x/x.go": "package x\n", "Caddyfile": "c\n"})
 	var out bytes.Buffer
-	if err := runFrom(Options{Dir: "."}, templ, archive(t, map[string]string{"proxy/caddy/Caddyfile": "c\n"}), &out); err != nil {
+	if err := runFrom(Options{Dir: "."}, templ, archive(t, map[string]string{"ui/x/Nope": "n\n"}), &out); err != nil {
 		t.Fatal(err)
 	}
 	b, err := os.ReadFile(filepath.Join(target, "go.mod"))
@@ -177,7 +177,8 @@ func TestRunIntoEmptyDirFailureLeavesItEmpty(t *testing.T) {
 		t.Fatal(err)
 	}
 	templ := archive(t, map[string]string{"go.mod": "module app\n"})
-	if err := runFrom(Options{Dir: target}, templ, []byte("not a gzip"), &bytes.Buffer{}); err == nil {
+	// PWA applies overlays; a plain templ app opens no overlay at all.
+	if err := runFrom(Options{Dir: target, PWA: true}, templ, []byte("not a gzip"), &bytes.Buffer{}); err == nil {
 		t.Fatal("want error from a broken overlay archive")
 	}
 	if ents, _ := os.ReadDir(target); len(ents) != 0 {
@@ -260,8 +261,14 @@ func testRunRealAssets(t *testing.T, ui string) {
 	if c := read("compose.yaml"); regexp.MustCompile(`(?m)^\s*image:\s*app\s*$`).MatchString(c) {
 		t.Error("compose.yaml pins a fixed image: app tag")
 	}
-	for _, p := range []string{"Caddyfile", "compose.caddy.yaml", "deploy/README.md"} {
-		read(p)
+	// Caddy and the deploy guide come from the base, for every UI.
+	for _, p := range []string{"Caddyfile", "compose.caddy.yaml", "caddy/tls.caddy", "caddy/cloudflare.caddy", "deploy/certs/.gitkeep", "docs/deploy.md"} {
+		if _, err := os.Stat(filepath.Join(target, filepath.FromSlash(p))); err != nil {
+			t.Errorf("%s missing: %v", p, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(target, "deploy", "README.md")); err == nil {
+		t.Error("deploy/README.md should be docs/deploy.md now")
 	}
 
 	// Each UI's own entry point, and none of the other's.
@@ -453,13 +460,13 @@ func TestOverlayPrefixes(t *testing.T) {
 		ssr, pwa bool
 		want     []string
 	}{
-		{"templ", false, false, []string{"proxy/caddy/", "deploy/hetzner/"}},
-		{"inertia", false, false, []string{"ui/inertia/", "proxy/caddy/", "deploy/hetzner/"}},
-		{"templ", false, true, []string{"pwa/shared/", "pwa/templ/", "proxy/caddy/", "deploy/hetzner/"}},
-		{"inertia", true, true, []string{"ui/inertia/", "ssr/", "pwa/shared/", "pwa/inertia/", "proxy/caddy/", "deploy/hetzner/"}},
-		{"inertia", true, false, []string{"ui/inertia/", "ssr/", "proxy/caddy/", "deploy/hetzner/"}},
+		{"templ", false, false, nil},
+		{"inertia", false, false, []string{"ui/inertia/"}},
+		{"templ", false, true, []string{"pwa/shared/", "pwa/templ/"}},
+		{"inertia", true, true, []string{"ui/inertia/", "ssr/", "pwa/shared/", "pwa/inertia/"}},
+		{"inertia", true, false, []string{"ui/inertia/", "ssr/"}},
 	} {
-		got := overlayPrefixes(Options{UI: tc.ui, SSR: tc.ssr, PWA: tc.pwa, Proxy: "caddy", Deploy: "hetzner"})
+		got := overlayPrefixes(Options{UI: tc.ui, SSR: tc.ssr, PWA: tc.pwa})
 		if strings.Join(got, " ") != strings.Join(tc.want, " ") {
 			t.Errorf("ui %s ssr %v pwa %v: got %q, want %q", tc.ui, tc.ssr, tc.pwa, got, tc.want)
 		}
@@ -473,16 +480,18 @@ func TestOverlayOrderLaterWins(t *testing.T) {
 		"a.go":      "package app\n\n// base\n",
 	})
 	overlays := archive(t, map[string]string{
-		"ui/x/README.md":           "ui readme\n",
-		"ui/x/a.go":                "package app\n\n// ui\n",
-		"deploy/hetzner/README.md": "deploy readme\n",
+		"ui/x/README.md":       "ui readme\n",
+		"ui/x/a.go":            "package app\n\n// ui\n",
+		"pwa/shared/README.md": "pwa readme\n",
 	})
 	target := filepath.Join(t.TempDir(), "shop")
-	if err := runFrom(devOpts(target, "x"), templ, overlays, &bytes.Buffer{}); err != nil {
+	o := devOpts(target, "x")
+	o.PWA = true
+	if err := runFrom(o, templ, overlays, &bytes.Buffer{}); err != nil {
 		t.Fatal(err)
 	}
-	if got := readFile(t, filepath.Join(target, "README.md")); got != "deploy readme\n" {
-		t.Errorf("README.md = %q, want deploy's", got)
+	if got := readFile(t, filepath.Join(target, "README.md")); got != "pwa readme\n" {
+		t.Errorf("README.md = %q, want pwa/shared's", got)
 	}
 	if got := readFile(t, filepath.Join(target, "a.go")); got != "package app\n\n// ui\n" {
 		t.Errorf("a.go = %q, want ui's", got)
@@ -541,14 +550,15 @@ func TestOverlayRemoveManifest(t *testing.T) {
 func TestRewriteAfterOverlays(t *testing.T) {
 	templ := archive(t, map[string]string{"go.mod": "module app\n"})
 	overlays := archive(t, map[string]string{
-		"ui/x/web/page.go":      "package web\n\nimport (\n\t\"app/services\"\n)\n",
-		"ui/x/views/m.templ":    "package views\n\nimport \"app/models\"\n",
-		"ui/x/package.json":     "{\n  \"name\": \"app\"\n}\n",
-		"deploy/hetzner/x.go":   "package x\n\nimport \"app\"\n",
-		"proxy/caddy/Caddyfile": "c\n",
+		"ui/x/web/page.go":   "package web\n\nimport (\n\t\"app/services\"\n)\n",
+		"ui/x/views/m.templ": "package views\n\nimport \"app/models\"\n",
+		"ui/x/package.json":  "{\n  \"name\": \"app\"\n}\n",
+		"pwa/shared/x.go":    "package x\n\nimport \"app\"\n",
 	})
 	target := filepath.Join(t.TempDir(), "shop")
-	if err := runFrom(devOpts(target, "x"), templ, overlays, &bytes.Buffer{}); err != nil {
+	o := devOpts(target, "x")
+	o.PWA = true
+	if err := runFrom(o, templ, overlays, &bytes.Buffer{}); err != nil {
 		t.Fatal(err)
 	}
 	for p, want := range map[string]string{

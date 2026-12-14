@@ -8,7 +8,7 @@
 // included while node_modules, tmp, *_templ.go, public/build output and .env
 // files are left out as in the embedded archives. It then generates with
 // module "app" and app name "app" (the reference app's own names), the given
-// ui and the default proxy and deploy, replacing -out if it exists.
+// ui (plus -ssr/-pwa), replacing -out if it exists.
 //
 // It generates through generate.RunArchives, which bypasses CheckUI: a ui the
 // CLI does not offer yet (a new overlay while it is being built) can still be

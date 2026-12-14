@@ -15,7 +15,7 @@ Needs Go 1.26 or later; generated apps need Go 1.26.10 or later. The templates a
 ## Usage
 
 ```sh
-goknox new <dir> [--module m] [--name n] [--ui templ|inertia] [--proxy caddy] [--deploy hetzner] [--ssr] [--pwa] [-y]
+goknox new <dir> [--module m] [--name n] [--ui templ|inertia] [--ssr] [--pwa] [-y]
 ```
 
 | Flag | Default | Values |
@@ -25,8 +25,6 @@ goknox new <dir> [--module m] [--name n] [--ui templ|inertia] [--proxy caddy] [-
 | `--ui` | `templ` | `templ` or `inertia` (see [UIs](#uis)) |
 | `--ssr` | off | server-side rendering; needs `--ui inertia` (goknox exits with `--ssr needs --ui inertia` otherwise) |
 | `--pwa` | off | installable app: manifest, offline page, service worker; works with either UI |
-| `--proxy` | `caddy` | `caddy` |
-| `--deploy` | `hetzner` | `hetzner` |
 
 Flags may come before or after `<dir>`. The target must not exist or must be an empty directory. Otherwise goknox exits with `target "<dir>" exists and is not empty` and writes nothing. An invalid `--module` is rejected before anything is written.
 
@@ -34,18 +32,9 @@ Flags may come before or after `<dir>`. The target must not exist or must be an 
 goknox new shop --module example.com/shop
 ```
 
-### Later-phase values
+goknox does not pick a host. Every app ships the Dockerfile, compose, the Caddy files for running compose on one machine, and `docs/deploy.md`, which lists what any host must provide.
 
-Values planned for later phases exit non-zero with these messages:
-
-| Flag value | Message |
-| --- | --- |
-| `--proxy nginx` | `proxy "nginx" arrives in phase 4` |
-| `--deploy k8s` | `deploy "k8s" arrives in phase 4` |
-| `--deploy aws` | `deploy "aws" arrives in phase 4` |
-| `--deploy cloudflare` | `deploy "cloudflare" arrives in phase 4` |
-
-On a terminal, `goknox new` asks for any option you did not give: the directory first, then the module and name (pre-filled from the directory), then the UI, proxy and deploy target. It then shows a summary and asks for confirmation. Declining exits with `goknox: aborted`, and so does Ctrl-C in the full-screen form; either way nothing is written. The pickers list the later-phase values with their phase and reject them with the messages above. `-y`/`--yes`, or running without a terminal (stdin, stdout or stderr redirected, CI), skips the prompts, and missing options take their defaults. Set `ACCESSIBLE=1` for plain-text prompts instead of the full-screen form, e.g. for screen readers.
+On a terminal, `goknox new` asks for any option you did not give: the directory first, then the module and name (pre-filled from the directory), then the UI, SSR (Inertia only) and PWA. It then shows a summary and asks for confirmation. Declining exits with `goknox: aborted`, and so does Ctrl-C in the full-screen form; either way nothing is written. `-y`/`--yes`, or running without a terminal (stdin, stdout or stderr redirected, CI), skips the prompts, and missing options take their defaults. Set `ACCESSIBLE=1` for plain-text prompts instead of the full-screen form, e.g. for screen readers.
 
 ## What you get
 
@@ -68,8 +57,8 @@ shop/
 ├── public/                 # favicon; Vite builds to public/build (served at /build/*)
 ├── tests/                  # test helpers + feature tests (real Postgres)
 ├── Dockerfile  compose.yaml  .env.example
-├── Caddyfile  compose.caddy.yaml  caddy/     # --proxy caddy
-├── deploy/README.md  deploy/certs/           # --deploy hetzner
+├── Caddyfile  compose.caddy.yaml  caddy/     # Caddy for compose on one machine
+├── docs/deploy.md  deploy/certs/            # what any host must provide
 └── AGENTS.md  README.md
 ```
 
@@ -107,7 +96,7 @@ Tests use a real database: `go test -p 1 ./...` against `TEST_DATABASE_URL` (def
 
 ## Developing goknox
 
-The reference app lives in `templates/templ/` (module `app`) and the overlays in `overlays/{ui,proxy,deploy}/<name>/`. A ui overlay (`overlays/ui/inertia`) replaces files of the reference app and lists the ones it deletes in `.goknox-remove`. Both are packed into `internal/assets/*.tar.gz`, which are committed and embedded. Only git-tracked files are packed (with a backstop that also drops `.env`, `.env.*` other than `.env.example`, `*.pem`, `*.key`, `.DS_Store` and build output), and `make pack` refuses to run while either tree holds untracked files that git does not ignore, so `git add` new template files first. After changing either, run `make pack` and commit the archives.
+The reference app lives in `templates/templ/` (module `app`) and the overlays in `overlays/` (`ui/<name>`, `ssr`, `pwa/shared`, `pwa/<ui>`). A ui overlay (`overlays/ui/inertia`) replaces files of the reference app and lists the ones it deletes in `.goknox-remove`. Both are packed into `internal/assets/*.tar.gz`, which are committed and embedded. Only git-tracked files are packed (with a backstop that also drops `.env`, `.env.*` other than `.env.example`, `*.pem`, `*.key`, `.DS_Store` and build output), and `make pack` refuses to run while either tree holds untracked files that git does not ignore, so `git add` new template files first. After changing either, run `make pack` and commit the archives.
 
 | Target | What it does |
 | --- | --- |

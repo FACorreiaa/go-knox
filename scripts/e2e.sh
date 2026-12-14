@@ -192,7 +192,7 @@ run_ui() (
 	trap 'teardown "$RUN" "$PROJECT"' EXIT
 
 	step "goknox new ${FLAGS[*]+"${FLAGS[*]}"}"
-	"$TMP/goknox" new "$SHOP" --module example.com/shop --name "$NAME" --ui "$UI" --proxy caddy --deploy hetzner ${FLAGS[@]+"${FLAGS[@]}"}
+	"$TMP/goknox" new "$SHOP" --module example.com/shop --name "$NAME" --ui "$UI" ${FLAGS[@]+"${FLAGS[@]}"}
 
 	step "no leftover \"app/ imports"
 	if grep -rn '"app/' "$SHOP" --include='*.go' --include='*.templ'; then

@@ -23,20 +23,17 @@ func runAccessible(t *testing.T, opts *generate.Options, missing []string, lines
 }
 
 func defaults(dir string) generate.Options {
-	return generate.Options{Dir: dir, UI: "templ", Proxy: "caddy", Deploy: "hetzner"}
+	return generate.Options{Dir: dir, UI: "templ"}
 }
 
 func TestHuhPrompterAll(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "shop")
 	opts := defaults("")
-	out, err := runAccessible(t, &opts, []string{"dir", "module", "name", "ui", "proxy", "deploy", "ssr", "pwa"},
+	out, err := runAccessible(t, &opts, []string{"dir", "module", "name", "ui", "ssr", "pwa"},
 		dir,       // dir
 		"",        // module: keep the pre-fill
 		"My Shop", // name
 		"2",       // ui: inertia
-		"2",       // proxy: nginx, rejected inline
-		"1",       // proxy: caddy
-		"",        // deploy: keep hetzner
 		"n",       // ssr
 		"n",       // pwa
 		"y",       // confirm
@@ -44,24 +41,24 @@ func TestHuhPrompterAll(t *testing.T) {
 	if err != nil {
 		t.Fatalf("prompt: %v\n%s", err, out)
 	}
-	want := generate.Options{Dir: dir, Module: "shop", AppName: "My Shop", UI: "inertia", Proxy: "caddy", Deploy: "hetzner"}
+	want := generate.Options{Dir: dir, Module: "shop", AppName: "My Shop", UI: "inertia"}
 	if opts != want {
 		t.Fatalf("got %+v, want %+v", opts, want)
 	}
 	for _, s := range []string{
-		"inertia", "nginx (phase 4)", "k8s (phase 4)", "aws (phase 4)", "cloudflare (phase 4)",
-		`proxy "nginx" arrives in phase 4`,
+		"inertia",
 		"Go module path [shop]", // module pre-fill shown
 		"App name [shop]",       // name pre-fill shown
 		"Create " + dir + "?",
-		"module: shop", "name: My Shop", "ui: inertia", "proxy: caddy", "deploy: hetzner", "ssr: no", "pwa: no",
+		"module: shop", "name: My Shop", "ui: inertia", "ssr: no", "pwa: no",
 	} {
 		if !strings.Contains(out, s) {
 			t.Errorf("output lacks %q:\n%s", s, out)
 		}
 	}
 	// inertia ships: it is listed without a phase and accepted.
-	for _, s := range []string{"phase 3", `ui "inertia"`} {
+	// Phase 4 removed the proxy and deploy choices.
+	for _, s := range []string{"phase 3", `ui "inertia"`, "Reverse proxy", "Deploy target", "nginx", "phase 4", "proxy:", "deploy:"} {
 		if strings.Contains(out, s) {
 			t.Errorf("output still has %q:\n%s", s, out)
 		}
@@ -79,7 +76,7 @@ func TestHuhPrompterOnlyMissing(t *testing.T) {
 	if opts.AppName != "shop" || opts.Module != "example.com/shop" {
 		t.Fatalf("got %+v", opts)
 	}
-	for _, s := range []string{"Go module path", "UI", "Reverse proxy", "Deploy target", "Target directory"} {
+	for _, s := range []string{"Go module path", "UI", "Target directory"} {
 		if strings.Contains(out, s) {
 			t.Errorf("asked for %q, which was given:\n%s", s, out)
 		}
@@ -122,7 +119,7 @@ func TestHuhPrompterValidatesName(t *testing.T) {
 func TestHuhPrompterDeclined(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "shop")
 	opts := defaults(dir)
-	out, err := runAccessible(t, &opts, []string{"deploy"}, "", "n")
+	out, err := runAccessible(t, &opts, []string{"pwa"}, "", "n")
 	if !errors.Is(err, errAborted) {
 		t.Fatalf("err = %v, want errAborted\n%s", err, out)
 	}

@@ -11,7 +11,7 @@ import (
 
 // Options configures a generation run.
 type Options struct {
-	Dir, Module, AppName, UI, Proxy, Deploy string
+	Dir, Module, AppName, UI string
 
 	// SSR adds server-side rendering (Inertia only); PWA adds the manifest,
 	// offline page and service worker.
@@ -44,12 +44,6 @@ func (o *Options) Validate() error {
 	if o.UI == "" {
 		o.UI = "templ"
 	}
-	if o.Proxy == "" {
-		o.Proxy = "caddy"
-	}
-	if o.Deploy == "" {
-		o.Deploy = "hetzner"
-	}
 
 	if o.devUI {
 		if err := checkSegment("ui", o.UI); err != nil {
@@ -59,12 +53,6 @@ func (o *Options) Validate() error {
 		return err
 	}
 	if err := CheckSSR(o.UI, o.SSR); err != nil {
-		return err
-	}
-	if err := CheckProxy(o.Proxy); err != nil {
-		return err
-	}
-	if err := CheckDeploy(o.Deploy); err != nil {
 		return err
 	}
 	if err := CheckModule(o.Module); err != nil {
@@ -114,30 +102,6 @@ func checkSegment(kind, v string) error {
 		return fmt.Errorf("invalid %s %q", kind, v)
 	}
 	return nil
-}
-
-// CheckProxy reports why v is not a usable proxy choice, or nil.
-func CheckProxy(v string) error {
-	switch v {
-	case "caddy":
-		return nil
-	case "nginx":
-		return fmt.Errorf("proxy %q arrives in phase 4", v)
-	default:
-		return fmt.Errorf("unknown proxy %q", v)
-	}
-}
-
-// CheckDeploy reports why v is not a usable deploy choice, or nil.
-func CheckDeploy(v string) error {
-	switch v {
-	case "hetzner":
-		return nil
-	case "k8s", "aws", "cloudflare":
-		return fmt.Errorf("deploy %q arrives in phase 4", v)
-	default:
-		return fmt.Errorf("unknown deploy %q", v)
-	}
 }
 
 // CheckModule reports why m is not a valid module path, or nil.

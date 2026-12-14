@@ -14,21 +14,17 @@ func TestValidate(t *testing.T) {
 		contain bool
 		want    Options
 	}{
-		{name: "defaults", in: Options{Dir: "shop"}, want: Options{Dir: "shop", Module: "shop", AppName: "shop", UI: "templ", Proxy: "caddy", Deploy: "hetzner"}},
-		{name: "abs dir", in: Options{Dir: "/tmp/goknox-smoke"}, want: Options{Dir: "/tmp/goknox-smoke", Module: "goknox-smoke", AppName: "goknox-smoke", UI: "templ", Proxy: "caddy", Deploy: "hetzner"}},
-		{name: "inertia", in: Options{Dir: "x", UI: "inertia"}, want: Options{Dir: "x", Module: "x", AppName: "x", UI: "inertia", Proxy: "caddy", Deploy: "hetzner"}},
+		{name: "defaults", in: Options{Dir: "shop"}, want: Options{Dir: "shop", Module: "shop", AppName: "shop", UI: "templ"}},
+		{name: "abs dir", in: Options{Dir: "/tmp/goknox-smoke"}, want: Options{Dir: "/tmp/goknox-smoke", Module: "goknox-smoke", AppName: "goknox-smoke", UI: "templ"}},
+		{name: "inertia", in: Options{Dir: "x", UI: "inertia"}, want: Options{Dir: "x", Module: "x", AppName: "x", UI: "inertia"}},
 		{name: "ssr with templ", in: Options{Dir: "x", UI: "templ", SSR: true}, wantErr: "--ssr needs --ui inertia", contain: true},
 		{name: "ssr default ui", in: Options{Dir: "x", SSR: true}, wantErr: "--ssr needs --ui inertia", contain: true},
-		{name: "ssr with inertia", in: Options{Dir: "x", UI: "inertia", SSR: true, PWA: true}, want: Options{Dir: "x", Module: "x", AppName: "x", UI: "inertia", Proxy: "caddy", Deploy: "hetzner", SSR: true, PWA: true}},
-		{name: "nginx", in: Options{Dir: "x", Proxy: "nginx"}, wantErr: `proxy "nginx" arrives in phase 4`},
-		{name: "k8s", in: Options{Dir: "x", Deploy: "k8s"}, wantErr: `deploy "k8s" arrives in phase 4`},
-		{name: "aws", in: Options{Dir: "x", Deploy: "aws"}, wantErr: `deploy "aws" arrives in phase 4`},
-		{name: "cloudflare", in: Options{Dir: "x", Deploy: "cloudflare"}, wantErr: `deploy "cloudflare" arrives in phase 4`},
+		{name: "ssr with inertia", in: Options{Dir: "x", UI: "inertia", SSR: true, PWA: true}, want: Options{Dir: "x", Module: "x", AppName: "x", UI: "inertia", SSR: true, PWA: true}},
 		{name: "unknown ui", in: Options{Dir: "x", UI: "vue"}, wantErr: "unknown ui", contain: true},
 		{name: "bad module space", in: Options{Dir: "x", Module: "My App"}, wantErr: "invalid module path", contain: true},
 		{name: "bad module slash", in: Options{Dir: "x", Module: "foo bar/baz"}, wantErr: "invalid module path", contain: true},
 		{name: "no dir", in: Options{}, wantErr: "target directory required"},
-		{name: "quoted name", in: Options{Dir: "x", AppName: `My "Shop"`}, want: Options{Dir: "x", Module: "x", AppName: `My "Shop"`, UI: "templ", Proxy: "caddy", Deploy: "hetzner"}},
+		{name: "quoted name", in: Options{Dir: "x", AppName: `My "Shop"`}, want: Options{Dir: "x", Module: "x", AppName: `My "Shop"`, UI: "templ"}},
 		{name: "name with newline", in: Options{Dir: "x", AppName: "My\nShop"}, wantErr: "invalid app name", contain: true},
 		{name: "name with tab", in: Options{Dir: "x", AppName: "My\tShop"}, wantErr: "invalid app name", contain: true},
 		{name: "name unrepresentable in .env", in: Options{Dir: "x", AppName: `Bob's "Shop"`}, wantErr: "invalid app name", contain: true},
@@ -66,14 +62,10 @@ func TestFieldChecks(t *testing.T) {
 		wantErr string // exact; empty means accepted
 	}{
 		{"ui ok", CheckUI, "templ", ""},
-		{"proxy ok", CheckProxy, "caddy", ""},
-		{"deploy ok", CheckDeploy, "hetzner", ""},
 		{"module ok", CheckModule, "example.com/shop", ""},
 		{"app name ok", CheckAppName, "My Shop", ""},
 		{"ui inertia", CheckUI, "inertia", ""},
 		{"ui unknown", CheckUI, "vue", `unknown ui "vue"`},
-		{"proxy nginx", CheckProxy, "nginx", `proxy "nginx" arrives in phase 4`},
-		{"deploy k8s", CheckDeploy, "k8s", `deploy "k8s" arrives in phase 4`},
 		{"module space", CheckModule, "My App", `invalid module path "My App": malformed import path "My App": invalid char ' '`},
 		{"app name backslash", CheckAppName, `Foo\`, `invalid app name "Foo\\": ends with \, which .env cannot hold`},
 	}

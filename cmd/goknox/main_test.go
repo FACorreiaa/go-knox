@@ -108,7 +108,7 @@ func TestRunPromptsOnlyMissing(t *testing.T) {
 	if code := run([]string{"new", dir, "--ui", "templ"}, fake, true); code != 0 {
 		t.Fatalf("exit %d, want 0; stderr: %s", code, errBuf)
 	}
-	if want := []string{"module", "name", "proxy", "deploy", "ssr", "pwa"}; !reflect.DeepEqual(fake.missing, want) {
+	if want := []string{"module", "name", "ssr", "pwa"}; !reflect.DeepEqual(fake.missing, want) {
 		t.Fatalf("missing = %q, want %q", fake.missing, want)
 	}
 	b, err := os.ReadFile(filepath.Join(dir, "go.mod"))
@@ -127,7 +127,7 @@ func TestRunMissingDirListedFirst(t *testing.T) {
 	if code := run([]string{"new", "--module", "example.com/shop"}, fake, true); code != 0 {
 		t.Fatalf("exit %d, want 0; stderr: %s", code, errBuf)
 	}
-	if want := []string{"dir", "name", "ui", "proxy", "deploy", "ssr", "pwa"}; !reflect.DeepEqual(fake.missing, want) {
+	if want := []string{"dir", "name", "ui", "ssr", "pwa"}; !reflect.DeepEqual(fake.missing, want) {
 		t.Fatalf("missing = %q, want %q", fake.missing, want)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "go.mod")); err != nil {
@@ -139,7 +139,7 @@ func TestRunNothingMissingNoPrompt(t *testing.T) {
 	errBuf := captureStderr(t)
 	fake := &fakePrompter{}
 	dir := filepath.Join(t.TempDir(), "shop")
-	args := []string{"new", dir, "--module", "example.com/shop", "--name", "Shop", "--ui", "templ", "--proxy", "caddy", "--deploy", "hetzner", "--ssr=false", "--pwa=false"}
+	args := []string{"new", dir, "--module", "example.com/shop", "--name", "Shop", "--ui", "templ", "--ssr=false", "--pwa=false"}
 	if code := run(args, fake, true); code != 0 {
 		t.Fatalf("exit %d, want 0; stderr: %s", code, errBuf)
 	}
@@ -181,13 +181,33 @@ func TestRunPromptError(t *testing.T) {
 
 func TestRunPromptedValueValidated(t *testing.T) {
 	errBuf := captureStderr(t)
-	fake := &fakePrompter{set: func(o *generate.Options) { o.Proxy = "nginx" }}
+	fake := &fakePrompter{set: func(o *generate.Options) { o.UI = "vue" }}
 	dir := filepath.Join(t.TempDir(), "shop")
 	if code := run([]string{"new", dir}, fake, true); code != 1 {
 		t.Fatalf("exit %d, want 1", code)
 	}
-	if !strings.Contains(errBuf.String(), `proxy "nginx" arrives in phase 4`) {
-		t.Fatalf("stderr %q lacks the phase-4 message", errBuf)
+	if !strings.Contains(errBuf.String(), `unknown ui "vue"`) {
+		t.Fatalf("stderr %q lacks the unknown-ui message", errBuf)
+	}
+}
+
+// --proxy and --deploy were removed in phase 4: an old script that still
+// passes them fails with usage and writes nothing.
+func TestRunRejectsRemovedFlags(t *testing.T) {
+	for _, f := range []string{"proxy", "deploy"} {
+		t.Run(f, func(t *testing.T) {
+			errBuf := captureStderr(t)
+			dir := filepath.Join(t.TempDir(), "shop")
+			if code := run([]string{"new", dir, "-y", "--" + f, "x"}, &fakePrompter{}, true); code != 2 {
+				t.Fatalf("exit %d, want 2", code)
+			}
+			if !strings.Contains(errBuf.String(), "flag provided but not defined: -"+f) {
+				t.Fatalf("stderr %q lacks the unknown-flag error", errBuf)
+			}
+			if _, err := os.Stat(dir); !os.IsNotExist(err) {
+				t.Fatalf("%s exists after a rejected flag (err %v)", dir, err)
+			}
+		})
 	}
 }
 
@@ -234,7 +254,7 @@ func TestRunSSRPWAGivenNotPrompted(t *testing.T) {
 	errBuf := captureStderr(t)
 	fake := &fakePrompter{}
 	dir := filepath.Join(t.TempDir(), "shop")
-	args := []string{"new", dir, "--module", "m", "--name", "n", "--ui", "inertia", "--proxy", "caddy", "--deploy", "hetzner", "--ssr", "--pwa"}
+	args := []string{"new", dir, "--module", "m", "--name", "n", "--ui", "inertia", "--ssr", "--pwa"}
 	if code := run(args, fake, true); code != 0 {
 		t.Fatalf("exit %d; stderr: %s", code, errBuf)
 	}
