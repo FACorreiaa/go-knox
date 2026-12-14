@@ -57,8 +57,8 @@ Recorded at the end of phase 3a: the shared-core refactor, the `--ui inertia` ov
 - The ForgotPassword view shows only `errs["email"]`.
 
 **Throttling, CSRF and binding**
-- A body over 1 MiB binds, but the throttle key sees an empty email because there is no BodyLimit.
-- CSRF's `form:_csrf` lookup also accepts the token from the query string.
+- A body over 1 MiB binds, but the throttle key sees an empty email because there is no BodyLimit. **Resolved 2026-12-14:** bodies over 1 MiB get 413, with or without a Content-Length (`TestRequestBodyOverOneMiBRefused`).
+- CSRF's `form:_csrf` lookup also accepts the token from the query string. **Resolved 2026-12-14:** `_csrf` is read from the form body only (`TestCSRFTokenNotReadFromQuery`).
 - The shared throttle tests accept any status but 429 for attempts inside the limit.
 - `TestPingRequiresCSRF` asserts only "not 403" for a valid token.
 - The `TestForgotPasswordRateLimitedPerIP` timing flake (needs an injectable clock or a smaller limit).

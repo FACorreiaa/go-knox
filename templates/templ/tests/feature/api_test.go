@@ -2,6 +2,10 @@ package feature_test
 
 import (
 	"bytes"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -50,5 +54,26 @@ func TestCommandsListed(t *testing.T) {
 		if !names[want] {
 			t.Errorf("missing command %q", want)
 		}
+	}
+}
+
+// Request bodies are capped at 1 MiB, on web and API routes alike, whether
+// the client declares the length or not.
+func TestRequestBodyOverOneMiBRefused(t *testing.T) {
+	c := tests.New(t)
+	big := strings.Repeat("a", 1<<20)
+	c.PostJSON("/api/tokens", map[string]string{"email": big, "password": "x"}).
+		AssertStatus(http.StatusRequestEntityTooLarge)
+	c.PostForm("/login", url.Values{"email": {big}}).AssertStatus(http.StatusRequestEntityTooLarge)
+
+	// No Content-Length: the limit applies while the body is read.
+	req := httptest.NewRequest(http.MethodPost, "/login", io.MultiReader(strings.NewReader("email="), strings.NewReader(big)))
+	req.ContentLength = -1
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	rec := httptest.NewRecorder()
+	c.Echo().ServeHTTP(rec, req)
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("unsized 1 MiB body: status %d, want 413", rec.Code)
 	}
 }

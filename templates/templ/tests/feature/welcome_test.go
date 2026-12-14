@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -135,5 +136,20 @@ func TestStatelessRoutesSetNoCookies(t *testing.T) {
 	}
 	if sc := c.Get("/").AssertOK().Header.Values("Set-Cookie"); len(sc) == 0 {
 		t.Error("GET / set no cookies; expected the XSRF-TOKEN cookie")
+	}
+}
+
+// A token in the URL leaks through logs, history and the Referer header, so
+// CSRF reads it only from a header or the form body.
+func TestCSRFTokenNotReadFromQuery(t *testing.T) {
+	c := tests.New(t).WithoutFetchMetadata()
+	c.Get("/").AssertOK()
+	token := c.Cookie("XSRF-TOKEN")
+	if token == "" {
+		t.Fatal("no XSRF-TOKEN cookie after GET /")
+	}
+	c.PostForm("/welcome/ping?_csrf="+url.QueryEscape(token), nil).AssertStatus(http.StatusForbidden)
+	if res := c.PostForm("/welcome/ping", url.Values{"_csrf": {token}}); res.Code == http.StatusForbidden {
+		t.Fatalf("ping with _csrf in the form body: 403\n%s", res.Body)
 	}
 }

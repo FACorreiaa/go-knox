@@ -2,8 +2,11 @@
 package bootstrap
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -39,13 +42,20 @@ func NewServer(s *services.Services) *echo.Echo {
 
 	e.Use(middleware.Recover())
 	e.Use(requestLogger())
+	// No route takes uploads; a larger body is refused with 413 before
+	// sessions, CSRF or a handler read it.
+	e.Use(middleware.BodyLimit(maxBodyBytes), readUnsizedBody)
 	e.Use(skip(stateless, web.Sessions(s.Sessions)))
 	e.Use(skip(stateless, auth.LoadUser(s.Sessions, s.DB)))
 	// The XSRF-TOKEN cookie is readable by scripts (axios, Inertia), which send
-	// it back as X-XSRF-TOKEN: a double-submit token.
+	// it back as X-XSRF-TOKEN: a double-submit token. Forms send _csrf, which
+	// csrfFormField moves into a header: Echo's own form lookup would also read
+	// the URL query, and a token in a URL leaks through logs, history and the
+	// Referer header.
+	e.Use(skip(stateless, csrfFormField))
 	e.Use(middleware.CSRFWithConfig(middleware.CSRFConfig{
 		Skipper:        stateless,
-		TokenLookup:    "header:X-XSRF-TOKEN,header:X-CSRF-Token,form:_csrf",
+		TokenLookup:    "header:X-XSRF-TOKEN,header:X-CSRF-Token",
 		CookieName:     "XSRF-TOKEN",
 		CookiePath:     "/",
 		CookieHTTPOnly: false,
@@ -60,6 +70,47 @@ func NewServer(s *services.Services) *echo.Echo {
 	routes.Web(e, s)
 	routes.API(e.Group("/api"), s)
 	return e
+}
+
+// maxBodyBytes caps every request body.
+const maxBodyBytes = 1 << 20
+
+// readUnsizedBody reads a body sent without a Content-Length into memory, up
+// to maxBodyBytes. BodyLimit refuses a declared length up front, but an
+// unsized body only trips the limit while it is read, and the form parsers
+// that read it drop that error, so a handler would see a truncated body.
+func readUnsizedBody(next echo.HandlerFunc) echo.HandlerFunc {
+	return func(c *echo.Context) error {
+		r := c.Request()
+		if r.ContentLength >= 0 || r.Body == nil || r.Body == http.NoBody {
+			return next(c)
+		}
+		b, err := io.ReadAll(r.Body)
+		if errors.Is(err, echo.ErrStatusRequestEntityTooLarge) {
+			return err
+		}
+		if err != nil {
+			return echo.ErrBadRequest.Wrap(err)
+		}
+		r.Body = io.NopCloser(bytes.NewReader(b))
+		r.ContentLength = int64(len(b))
+		return next(c)
+	}
+}
+
+// csrfFormField copies the _csrf field of a form body into the X-CSRF-Token
+// header, unless a CSRF header is already set. It reads the body only, never
+// the URL query.
+func csrfFormField(next echo.HandlerFunc) echo.HandlerFunc {
+	return func(c *echo.Context) error {
+		r := c.Request()
+		if r.Header.Get("X-XSRF-TOKEN") == "" && r.Header.Get("X-CSRF-Token") == "" {
+			if v := r.PostFormValue("_csrf"); v != "" {
+				r.Header.Set("X-CSRF-Token", v)
+			}
+		}
+		return next(c)
+	}
 }
 
 // requestLogger is Echo's middleware.RequestLogger with the same fields and
@@ -83,8 +134,8 @@ func requestLogger() echo.MiddlewareFunc {
 		HandleError: true,
 		LogValuesFunc: func(c *echo.Context, v middleware.RequestLoggerValues) error {
 			uri := v.URI
-			if strings.HasPrefix(c.Request().URL.Path, "/reset-password/") {
-				uri = "/reset-password/[redacted]"
+			if p, redacted := web.LogPath(c.Request().URL.Path); redacted {
+				uri = p
 			}
 			level, msg := slog.LevelInfo, "REQUEST"
 			attrs := []slog.Attr{

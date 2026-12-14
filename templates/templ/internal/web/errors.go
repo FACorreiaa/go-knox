@@ -42,7 +42,8 @@ func ErrorHandler(s *services.Services) echo.HTTPErrorHandler {
 		// Recover sits outside RequestLogger, so panics are logged only here.
 		var pe *middleware.PanicStackError
 		if errors.As(err, &pe) {
-			s.Log.Error("panic", "method", c.Request().Method, "path", c.Request().URL.Path, "error", pe.Err, "stack", string(pe.Stack))
+			path, _ := LogPath(c.Request().URL.Path)
+			s.Log.Error("panic", "method", c.Request().Method, "path", path, "error", pe.Err, "stack", string(pe.Stack))
 		}
 
 		h := c.Response().Header()
@@ -65,6 +66,17 @@ func ErrorHandler(s *services.Services) echo.HTTPErrorHandler {
 			s.Log.Error("error handler: write response", "error", werr)
 		}
 	}
+}
+
+// LogPath returns a request path as it may be logged, and whether it was
+// redacted. A /reset-password/<token> path holds a live reset token, so it
+// becomes "/reset-password/[redacted]"; log no query with it either, since
+// that carries the account's email.
+func LogPath(p string) (string, bool) {
+	if strings.HasPrefix(p, "/reset-password/") {
+		return "/reset-password/[redacted]", true
+	}
+	return p, false
 }
 
 // WantsJSON reports whether the request is an API call or asks for JSON.

@@ -6,7 +6,7 @@ Recorded at the end of phase 2b (events, listeners, broadcasting). Plan:
 ## Rulings made during execution (supersede the plan where they differ)
 
 1. `tests.Client.StopHub()` (and `Services.StopHub()`) added so feature tests can stop a client's hub.
-2. `-race` runs only on `internal/broadcast`; feature tests run without it because of a pre-existing scs memstore race (present before 2b).
+2. `-race` runs only on `internal/broadcast`; feature tests run without it because of a pre-existing scs memstore race (present before 2b). **Resolved 2026-12-14:** the memstore race is gone (no `StopCleanup` call), and `go test -race ./...` reports no races; it is still not in CI, because the per-IP throttle tests are timing-sensitive under `-race`.
 3. The hub reconnect test terminates only hub backends in `current_database()` (dev and test share one Postgres server).
 4. Cursor = the larger of `Last-Event-ID` and `?last_event_id=` (not "query wins"): native EventSource reconnects keep the stale query and send the newer header.
 5. `lastSent` starts at the cursor, so late live deliveries at or below it are dropped.
@@ -26,7 +26,7 @@ Recorded at the end of phase 2b (events, listeners, broadcasting). Plan:
 - T2: schedule test counts jobs only, not kind broadcasts:prune; name TestScheduleHasInspireAndPrune stale
 - T2: events DispatchTx broadcast test rollback-only, no commit+drain positive control
 - T2: hand-rolled itoa in broadcast_test; dead 101-byte ValidName entry, 100-byte boundary untested
-- T3: pre-existing scs memstore data race in services.New (present at d24d224: 81 reports in tests/feature, commands) — any -race run over tests.New users fails
+- T3: pre-existing scs memstore data race in services.New (present at d24d224: 81 reports in tests/feature, commands) — any -race run over tests.New users fails **Resolved 2026-12-14:** `services.New` no longer calls `StopCleanup`, which raced with the goroutine that creates its stop channel.
 - T3: tests.DrainJobs compares Go-clock scheduled_at with DB now(); clock skew (~80ms on old container) made mail tests fail — pre-existing fragility. Resolved 2026-12-14 (see 2026-12-14-phase3b-deferred.md).
 - T3: hub_test startHub stop() not goroutine-safe (called from goroutine + cleanup; can hang/race on failure) — use sync.OnceValue
 - T3: backoff resets when LISTEN succeeds but max(id)/catch-up load then fails → 10 Hz reconnect loop on persistent post-LISTEN failure

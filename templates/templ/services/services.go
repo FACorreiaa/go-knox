@@ -75,12 +75,12 @@ func New(cfg config.Config, db *pgxpool.Pool, queue *river.Client[pgx.Tx], log *
 	b := broadcast.New(db, queue)
 	s := &Services{Config: cfg, DB: db, Queue: queue, Log: log, Broadcast: b, Channels: broadcast.NewChannels(), Events: events.New(queue, b, log)}
 
+	// scs.New also makes a default in-memory store whose cleanup goroutine
+	// runs once a minute and is never stopped: one idle goroutine per New.
+	// The store is replaced below. Its StopCleanup cannot be called safely,
+	// because the goroutine creates the stop channel itself, after New has
+	// returned (a data race, and a no-op when the goroutine has not run yet).
 	s.Sessions = scs.New()
-	// scs.New starts a cleanup goroutine for its default in-memory store;
-	// stop it, since the store is replaced below.
-	if m, ok := s.Sessions.Store.(*memstore.MemStore); ok {
-		m.StopCleanup()
-	}
 	s.Sessions.Lifetime = cfg.SessionLifetime
 	s.Sessions.Cookie.Name = "session"
 	s.Sessions.Cookie.HttpOnly = true
