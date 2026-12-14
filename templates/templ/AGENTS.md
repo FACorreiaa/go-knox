@@ -81,3 +81,4 @@ Run with `go run . <command>` or `/app <command>` in the image. No argument mean
 - Tests that use `tests.DB` or `tests.New` live in an external `_test` package (`models_test`, `jobs_test`, ...), because `tests` imports `database` and `bootstrap`.
 - `tests.New` sets `s.Workflows` to a client, so workflows are enqueued but not run. `c.StartWorkflows()` runs a worker for the test; `tests.WaitWorkflow[R](t, id)` waits for a result. Call `tests.DB(t)` before `StartWorkflows`: a truncation registered after it runs before the worker stops.
 - Never point tests at a real service or key; use stub servers.
+- Optional features: if `docs/ssr.md` or `docs/pwa.md` exists, this app was generated with it; read that file before changing the feature.

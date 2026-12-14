@@ -9,3 +9,4 @@ public/build/*
 !public/build/.gitkeep
 public/hot
 deploy/certs
+build/ssr

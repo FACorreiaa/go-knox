@@ -77,6 +77,8 @@ func Web(e *echo.Echo, s *services.Services) {
 
 	e.GET("/up", func(c *echo.Context) error { return c.String(http.StatusOK, "ok") })
 
+	pwaRoutes(e, s)
+
 	// Vite output, only under /build/. Echo refuses ".", ".." and empty
 	// segments here, so the FS cannot be escaped and no route is shadowed.
 	e.StaticFS("/build/", public.Build)

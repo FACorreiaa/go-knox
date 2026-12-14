@@ -64,6 +64,9 @@ type Config struct {
 	// OnboardingReminderAfter is how long onboarding waits before the
 	// verification reminder. Load rejects a non-positive value.
 	OnboardingReminderAfter time.Duration `env:"ONBOARDING_REMINDER_AFTER" envDefault:"72h"`
+
+	// UI holds the settings a UI overlay adds (config/ui.go).
+	UI UI
 }
 
 const keyPrefix = "base64:"
@@ -121,6 +124,9 @@ func Load() (Config, error) {
 		c.Key, c.DevKey = sum[:], true
 	default:
 		return Config{}, errors.New(`APP_KEY is required when APP_ENV is not local; run "go run . key:generate"`)
+	}
+	if err := c.UI.validate(); err != nil {
+		return Config{}, err
 	}
 	return c, nil
 }

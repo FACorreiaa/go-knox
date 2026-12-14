@@ -23,14 +23,23 @@ export default defineConfig({
     // vitest loads this config as one. Unit tests don't need it.
     ...(process.env.VITEST
       ? []
-      : [laravel({ input: ["resources/js/app.tsx"], refresh: true })]),
+      : [
+          laravel({
+            input: ["resources/js/app.tsx"],
+            ssr: "resources/js/ssr.tsx",
+            ssrOutputDirectory: "build/ssr",
+            refresh: true,
+          }),
+        ]),
     inertia(),
     react(),
     tailwindcss(),
     keepGitkeep,
   ]),
   server: { host: "localhost" },
+  // The SSR bundle (--ssr) runs without node_modules, so it inlines its imports.
+  ssr: { noExternal: true },
   // views/app.html is a Go html/template: the HTML formatter would rewrite
   // its {{ }} actions.
-  fmt: { ignorePatterns: ["views/app.html"] },
+  fmt: { ignorePatterns: ["views/app.html", "views/head_extras.html"] },
 });

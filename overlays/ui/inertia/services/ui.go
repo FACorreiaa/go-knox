@@ -56,10 +56,13 @@ func buildUI(s *Services, versionSource []byte) UI {
 	root := template.Must(template.New("app").
 		Funcs(template.FuncMap{"vite": vite}).
 		Parse(views.AppHTML))
+	// The head tags --pwa adds; empty in the base app.
+	template.Must(root.New("head_extras").Parse(views.HeadExtrasHTML))
 	opts := []gonertia.Option{
 		gonertia.WithFlashProvider(inertiaflash.New(s.Sessions)),
 		gonertia.WithLogger(slog.NewLogLogger(s.Log.Handler(), slog.LevelWarn)),
 	}
+	opts = append(opts, ssrOptions(s)...)
 	var version string
 	if len(versionSource) > 0 {
 		// gonertia stores the MD5 hex of the string it is given; Version

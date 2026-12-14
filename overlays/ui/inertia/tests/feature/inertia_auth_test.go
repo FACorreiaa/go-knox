@@ -345,3 +345,12 @@ func TestInertiaFailuresWithoutReferer(t *testing.T) {
 		"token": token, "email": u.Email, "password": "brand new pass", "password_confirmation": "brand new pass",
 	}), "/login")
 }
+
+// A generated app without --pwa links no manifest; the favicon stays. This
+// is a full (non-Inertia) page load, so it renders views/app.html.
+func TestLoginPageHasNoManifestLink(t *testing.T) {
+	c := tests.New(t)
+	c.Get("/login").AssertOK().
+		AssertSee(`<link rel="icon" href="/favicon.ico">`).
+		AssertDontSee(`rel="manifest"`)
+}

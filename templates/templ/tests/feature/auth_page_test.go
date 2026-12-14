@@ -159,3 +159,11 @@ func TestVerifyNoticePageRenders(t *testing.T) {
 	tests.LoginAs(c, createUser(t), false)
 	c.Get("/verify-email").AssertOK().AssertSee("Resend verification email")
 }
+
+// A generated app without --pwa links no manifest; the favicon stays.
+func TestLoginPageHasNoManifestLink(t *testing.T) {
+	c := tests.New(t)
+	c.Get("/login").AssertOK().
+		AssertSee(`<link rel="icon" href="/favicon.ico"`).
+		AssertDontSee(`rel="manifest"`)
+}

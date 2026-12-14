@@ -2,6 +2,8 @@ import "@vitejs/plugin-react/preamble";
 import "../css/app.css";
 import { createInertiaApp } from "@inertiajs/react";
 import AppLayout from "./layouts/AppLayout";
+import { title } from "./lib/title";
+import { registerServiceWorker } from "./pwa";
 
 // Pages are resources/js/pages/<Component>.tsx, where <Component> is the
 // name a handler passes to web.Page (e.g. "Auth/Login"). @inertiajs/vite
@@ -9,9 +11,8 @@ import AppLayout from "./layouts/AppLayout";
 createInertiaApp({
   pages: "./pages",
   layout: () => AppLayout,
-  title: (title, page) => {
-    const app = String(page.props.appName ?? "");
-    return title && title !== app ? `${title} · ${app}` : app;
-  },
+  title,
   progress: { color: "#4f46e5" },
 });
+
+registerServiceWorker();

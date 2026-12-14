@@ -5,6 +5,7 @@
 		<meta name="viewport" content="width=device-width, initial-scale=1">
 		<title inertia>{{ .appName }}</title>
 		<link rel="icon" href="/favicon.ico">
+		{{ template "head_extras" . }}
 		{{ vite "resources/js/app.tsx" }}
 		{{ .inertiaHead }}
 	</head>

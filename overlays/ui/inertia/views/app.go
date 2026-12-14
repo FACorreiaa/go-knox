@@ -12,3 +12,9 @@ import _ "embed"
 //
 //go:embed app.html
 var AppHTML string
+
+// HeadExtrasHTML is the template named head_extras, which app.html includes
+// after the favicon link. The base app adds no tags; --pwa replaces the file.
+//
+//go:embed head_extras.html
+var HeadExtrasHTML string

@@ -152,3 +152,15 @@ func TestLoadWorkflowDefaults(t *testing.T) {
 		t.Fatalf("version %q, reminder %v; want \"1\", 72h", c.WorkflowVersion, c.OnboardingReminderAfter)
 	}
 }
+
+// Load runs the UI's validation. The base UI has nothing to check, so a
+// normal Load still succeeds; an overlay that replaces config/ui.go adds
+// its own checks. This must not assert the UI field's value: overlays
+// give it defaults.
+func TestLoadCallsUIValidate(t *testing.T) {
+	t.Setenv("APP_ENV", "local")
+	t.Setenv("APP_KEY", "")
+	if _, err := Load(); err != nil {
+		t.Fatal(err)
+	}
+}

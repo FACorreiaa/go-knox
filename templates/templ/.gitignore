@@ -6,3 +6,4 @@
 !/public/build/.gitkeep
 /public/hot
 /deploy/certs/*.pem
+/build/ssr/
