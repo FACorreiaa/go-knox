@@ -1,0 +1,33 @@
+# Phase 3b — deferred follow-ups
+
+Recorded at the end of phase 3b: `--ssr` (Inertia server-side rendering) and `--pwa` (manifest, service worker, offline page), with e2e covering both. The final review's fix wave fixed the blocking items; these were left on purpose.
+
+## Deferred
+
+**Known flake**
+- `DrainJobs` flake: `templates/templ/tests/jobs.go:74` treats "no job due now" as drained.
+  - A job that failed once under load is `retryable` with a future `scheduled_at`, so the test sees "sent 0 messages".
+  - Fix: wait until the inserted jobs are `completed`, and fail on `retryable` or `discarded` jobs with their errors.
+  - Seen in e2e under load (`TestDrainJobs*`, `ResetPassword*`, `Register*`).
+
+**e2e and tooling**
+- e2e login and register: assert 303 plus the `Location` header, not only the later component checks.
+- `internal/pack`: take the exec bit from the git index (`git ls-files -s`), not the worktree, so non-POSIX filesystems pack correctly.
+- Sonatype dependency vetting is still pending (token expired) for the npm and Go deps of phases 3a and 3b.
+
+**SSR**
+- SSR client: an optional `RoundTripper` that rejects a 200 without `body`, as a blank-page guard.
+- `docs/ssr.md`: a page without `<Head title>` has no `<title>` when server-rendered.
+- Phase 4 constraint: the Cloudflare Containers deploy has no Node SSR sidecar story yet, so `--ssr` with `--deploy cloudflare` needs a design. Mention it in `docs/ssr.md` too if it is not already there.
+
+**PWA**
+- `sw.js`: scope `caches.match` to the current `CACHE`, so a stale cache of an older version is never read.
+- PWA tests:
+  - pin the exact precache set;
+  - check the ignored `json.Unmarshal` error (`pwa_test.go:83`);
+  - assert the theme-color value;
+  - add a generator no-pwa check that `pwa.ts` lacks `/sw.js`.
+
+**Task polish**
+- Task 1: materialize wrapper naming, the success-message format, and the weak `TestRunSSRPWAGivenNotPrompted`.
+- Task 2: the `TestLoadCallsUIValidate` blind spot, and `title.ts` parameter shadowing.
