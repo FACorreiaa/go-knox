@@ -97,3 +97,7 @@ goknox makes new apps. It won't update one you made earlier, and that's delibera
 ## Working on goknox
 
 See [docs/developing.md](docs/developing.md). The design that started it is in [docs/superpowers/specs/2026-12-04-goknox-design.md](docs/superpowers/specs/2026-12-04-goknox-design.md).
+
+## License
+
+MIT. See [LICENSE](LICENSE).
