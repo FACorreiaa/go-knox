@@ -133,6 +133,33 @@ func TestDrainJobsUsesTheClientsConfig(t *testing.T) {
 	}
 }
 
+// River stamps scheduled_at with the inserting process's clock, but runs a job
+// only once the database's now() reaches it. A database clock behind the host
+// (a Docker VM drifting under load) leaves a fresh job available but not yet
+// due; DrainJobs must wait for it instead of reporting the queue drained.
+func TestDrainJobsWaitsForAJobNotYetDueByTheDatabaseClock(t *testing.T) {
+	ctx := context.Background()
+	c := tests.New(t)
+	u, err := factories.CreateUser(ctx, tests.DB(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ins, err := river.NewClient(riverpgxv5.New(tests.DB(t)), &river.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ins.Insert(ctx, jobs.SendVerificationEmailArgs{UserID: u.ID}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tests.DB(t).Exec(ctx, `UPDATE river_job SET scheduled_at = now() + interval '1 second'`); err != nil {
+		t.Fatal(err)
+	}
+	c.DrainJobs()
+	if n := len(c.Mail().Sent()); n != 1 {
+		t.Fatalf("sent %d messages, want 1", n)
+	}
+}
+
 // tests.New starts a hub; StopHub ends its subscriptions, waits for it and
 // may be called again before cleanup stops it too.
 func TestClientStopHub(t *testing.T) {

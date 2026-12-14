@@ -27,7 +27,7 @@ Recorded at the end of phase 2b (events, listeners, broadcasting). Plan:
 - T2: events DispatchTx broadcast test rollback-only, no commit+drain positive control
 - T2: hand-rolled itoa in broadcast_test; dead 101-byte ValidName entry, 100-byte boundary untested
 - T3: pre-existing scs memstore data race in services.New (present at d24d224: 81 reports in tests/feature, commands) — any -race run over tests.New users fails
-- T3: tests.DrainJobs compares Go-clock scheduled_at with DB now(); clock skew (~80ms on old container) made mail tests fail — pre-existing fragility
+- T3: tests.DrainJobs compares Go-clock scheduled_at with DB now(); clock skew (~80ms on old container) made mail tests fail — pre-existing fragility. Resolved 2026-12-14 (see 2026-12-14-phase3b-deferred.md).
 - T3: hub_test startHub stop() not goroutine-safe (called from goroutine + cleanup; can hang/race on failure) — use sync.OnceValue
 - T3: backoff resets when LISTEN succeeds but max(id)/catch-up load then fails → 10 Hz reconnect loop on persistent post-LISTEN failure
 - T3: reconnect test relies on sends landing inside 100ms backoff window

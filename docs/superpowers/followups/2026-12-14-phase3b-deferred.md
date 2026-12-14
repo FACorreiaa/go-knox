@@ -5,10 +5,11 @@ Recorded at the end of phase 3b: `--ssr` (Inertia server-side rendering) and `--
 ## Deferred
 
 **Known flake**
-- `DrainJobs` flake: `templates/templ/tests/jobs.go:74` treats "no job due now" as drained.
-  - A job that failed once under load is `retryable` with a future `scheduled_at`, so the test sees "sent 0 messages".
-  - Fix: wait until the inserted jobs are `completed`, and fail on `retryable` or `discarded` jobs with their errors.
-  - Seen in e2e under load (`TestDrainJobs*`, `ResetPassword*`, `Register*`).
+- ~~`DrainJobs` flake~~ (seen in e2e under load: `TestDrainJobs*`, `ResetPassword*`, `Register*`). Addressed 2026-12-14:
+  - River stamps `scheduled_at` with the inserting process's clock, while River and `DrainJobs` compare it with the database's `now()`. A database clock behind the host left a fresh job `available` but not yet due, and `DrainJobs` reported the queue drained. River also puts a job that errored back to `available` with a future `scheduled_at` when its retry is under 5s away, the same row.
+  - `DrainJobs` now counts every `available` and `running` job whatever its `scheduled_at` (test `TestDrainJobsWaitsForAJobNotYetDueByTheDatabaseClock`), and logs every job that recorded an error, since River logs job errors at Info, below the test logger.
+  - Not captured live: an e2e run with a clock sampler passed, with the database within -2..+9 ms of the host. If it recurs, the failing test's output now names the job and its error.
+  - Still open: a job that errored and waits longer than 5s for its retry (`retryable`) still counts as drained; the log line says so.
 
 **e2e and tooling**
 - e2e login and register: assert 303 plus the `Location` header, not only the later component checks.

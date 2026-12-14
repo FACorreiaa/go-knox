@@ -40,9 +40,17 @@ func (f *FakeMailer) Sent() []mail.Message {
 func (c *Client) Mail() *FakeMailer { return c.mail }
 
 // DrainJobs runs the queued jobs: it starts a River client with every worker
-// on the test pool, waits until no job is available, running or retryable and
-// due, then stops it. It fails the test after 10 seconds. Workers get the
-// client's services config, so changes made through WithServices reach them.
+// on the test pool, waits until no job is available or running and no
+// retryable job is due, then stops it. It fails the test after 10 seconds.
+// Workers get the client's services config, so changes made through
+// WithServices reach them.
+//
+// An available job counts even when its scheduled_at is still ahead of the
+// database clock: River stamps scheduled_at with the inserting process's
+// clock, and a database clock a little behind (a Docker VM under load) would
+// otherwise make a fresh job look drained. A job that errored and is waiting
+// for a later retry does not count; logFailedJobs logs it instead, so a test
+// that then finds nothing sent says why.
 func (c *Client) DrainJobs() {
 	c.t.Helper()
 	ctx := context.Background()
@@ -71,17 +79,48 @@ func (c *Client) DrainJobs() {
 	for {
 		var pending int
 		err := c.pool.QueryRow(ctx, `SELECT count(*) FROM river_job
-			WHERE state IN ('available', 'running', 'retryable') AND scheduled_at <= now()`).Scan(&pending)
+			WHERE state IN ('available', 'running')
+			   OR (state = 'retryable' AND scheduled_at <= now())`).Scan(&pending)
 		if err != nil {
 			c.t.Fatalf("DrainJobs: %v", err)
 		}
 		if pending == 0 {
+			c.logFailedJobs(ctx)
 			return
 		}
 		if time.Now().After(deadline) {
 			c.t.Fatalf("DrainJobs: %d jobs still pending after 10s", pending)
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// logFailedJobs logs every job that recorded an error. River logs job errors
+// at Info, below the test logger's Warn, so this is where they show up.
+func (c *Client) logFailedJobs(ctx context.Context) {
+	rows, err := c.pool.Query(ctx, `SELECT id, kind, state, attempt, errors[array_upper(errors, 1)]->>'error'
+		FROM river_job WHERE errors IS NOT NULL ORDER BY id`)
+	if err != nil {
+		c.t.Logf("DrainJobs: listing failed jobs: %v", err)
+		return
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var (
+			id          int64
+			kind, state string
+			attempt     int
+			lastErr     *string
+		)
+		if err := rows.Scan(&id, &kind, &state, &attempt, &lastErr); err != nil {
+			c.t.Logf("DrainJobs: listing failed jobs: %v", err)
+			return
+		}
+		msg := ""
+		if lastErr != nil {
+			msg = *lastErr
+		}
+		c.t.Logf("DrainJobs: job %d (%s) is %s after %d attempts: %s", id, kind, state, attempt, msg)
 	}
 }
 

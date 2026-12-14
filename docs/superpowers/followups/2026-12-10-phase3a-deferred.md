@@ -62,7 +62,7 @@ Recorded at the end of phase 3a: the shared-core refactor, the `--ui inertia` ov
 - The shared throttle tests accept any status but 429 for attempts inside the limit.
 - `TestPingRequiresCSRF` asserts only "not 403" for a valid token.
 - The `TestForgotPasswordRateLimitedPerIP` timing flake (needs an injectable clock or a smaller limit).
-- Pre-existing from 2b: the `tests.DrainJobs` flake caused by clock skew between the host and the database.
+- Pre-existing from 2b: the `tests.DrainJobs` flake caused by clock skew between the host and the database. Resolved 2026-12-14 (see 2026-12-14-phase3b-deferred.md).
 
 **Tests and tooling**
 - `TestPageMiddlewareOnlyOnPages` samples a few routes; it could loop over `e.Routes()`. The `PageMiddlewareHook` doc should say that tests using it must not run in parallel.
