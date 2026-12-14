@@ -13,8 +13,8 @@ jobs:
     runs-on: ubuntu-latest
     # No Postgres service: ref-test and e2e start their own via docker compose
     # (ref-test as project goknox-ref on 54329, which inertia-test reuses; e2e
-    # as goknox-e2e on 54339 for the Templ app, then goknox-e2e-inertia on
-    # 54349 for the Inertia app).
+    # runs four projects one after the other: goknox-e2e 54339, goknox-e2e-inertia
+    # 54349, goknox-e2e-templ-pwa 54359 and goknox-e2e-inertia-full 54369).
     steps:
       - uses: actions/checkout@v5
 

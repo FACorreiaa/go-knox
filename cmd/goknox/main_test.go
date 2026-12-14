@@ -215,6 +215,21 @@ func TestRunSSRWithTemplFails(t *testing.T) {
 	}
 }
 
+func TestRunSSRWithTemplFailsBeforePrompt(t *testing.T) {
+	errBuf := captureStderr(t)
+	fake := &fakePrompter{}
+	dir := filepath.Join(t.TempDir(), "shop")
+	if code := run([]string{"new", dir, "--ui", "templ", "--ssr"}, fake, true); code != 1 {
+		t.Fatalf("exit %d, want 1", code)
+	}
+	if fake.called {
+		t.Fatal("prompter called before the --ssr check")
+	}
+	if !strings.Contains(errBuf.String(), "--ssr needs --ui inertia") {
+		t.Fatalf("stderr %q lacks the ssr message", errBuf)
+	}
+}
+
 func TestRunSSRPWAGivenNotPrompted(t *testing.T) {
 	errBuf := captureStderr(t)
 	fake := &fakePrompter{}

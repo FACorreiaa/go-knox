@@ -96,6 +96,16 @@ func run(args []string, p prompter, tty bool) int {
 		opts.Dir = dirs[0]
 	}
 
+	// Both flags given: fail now, before any prompt.
+	given := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
+	if given["ui"] && given["ssr"] {
+		if err := generate.CheckSSR(opts.UI, opts.SSR); err != nil {
+			fmt.Fprintf(stderr, "goknox: %v\n", err)
+			return 1
+		}
+	}
+
 	if tty && !yes {
 		if missing := missingOptions(fs, opts.Dir != ""); len(missing) > 0 {
 			if err := p.Prompt(&opts, missing); err != nil {

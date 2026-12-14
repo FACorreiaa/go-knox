@@ -115,7 +115,7 @@ xsrf_post() {
 # below fails the step, by name.
 ssr_pages() {
 	local guest="$DIR/guest.jar" seeded="$DIR/seeded.jar" fresh="$DIR/fresh.jar"
-	local f name path jar body code missing="" bad=""
+	local f name path jar body code missing="" bad="" checked=0
 	rm -f "$guest" "$seeded" "$fresh"
 
 	curl -sS -o /dev/null -c "$seeded" -b "$seeded" "http://$SERVE_ADDR/login"
@@ -126,6 +126,7 @@ ssr_pages() {
 	echo "POST /register (fresh user): $code"
 
 	while IFS= read -r f; do
+		checked=$((checked + 1))
 		name=${f#resources/js/pages/}
 		name=${name%.tsx}
 		jar=$guest
@@ -153,6 +154,10 @@ ssr_pages() {
 		fi
 	done < <(find resources/js/pages -name '*.tsx' ! -name '*.test.tsx' | sort)
 
+	if [ "$checked" -eq 0 ]; then
+		echo "e2e: ssr_pages checked no page components" >&2
+		return 1
+	fi
 	if [ -n "$missing" ]; then
 		echo "e2e: no URL for page component(s):$missing; add each to ssr_pages in scripts/e2e.sh" >&2
 	fi
@@ -233,8 +238,10 @@ run_ui() (
 		fi
 	fi
 
-	step "npm install + vp build"
+	step "npm install, types:check, npm test, vp build"
 	npm install --no-audit --no-fund
+	npm run types:check
+	npm test
 	npx vp build
 
 	step "go vet"

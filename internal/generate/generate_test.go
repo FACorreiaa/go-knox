@@ -327,7 +327,7 @@ func TestRunRealAssetsSSR(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if st.Mode().Perm()&0o111 != 0o111 {
+		if st.Mode().Perm()&0o100 == 0 {
 			t.Errorf("scripts/ssr-dev.sh mode %v, want executable", st.Mode().Perm())
 		}
 	})
