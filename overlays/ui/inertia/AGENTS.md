@@ -65,7 +65,7 @@ Run with `go run . <command>` or `/app <command>` in the image. No argument mean
   - Mount gonertia only through `web.Inertia` (in `pageMiddleware`, `routes/pages.go`), never `echo.WrapMiddleware(i.Middleware)`: that turns handler errors into redirects and panics into empty 200s, and drops `Vary: Cookie`.
   - Never use `ShareProp` (process-wide) for anything about the request or user; per-request props go through `gonertia.SetProp(ctx, ...)` (see `web.ShareProps`).
   - The Inertia middleware goes on page routes only (the `page(...)` helper in `routes.Web`), never on `/api`, `/broadcast`, `/up` or `/build`: it pops the session's flash data on every request it sees.
-- **SSR** is not set up: pages render in the browser.
+- **SSR**: pages render in the browser, unless the app was generated with `--ssr` (then see `docs/ssr.md`).
 
 ## How to add things
 

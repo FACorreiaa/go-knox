@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -135,5 +136,29 @@ func TestSSRNotUsedForInertiaVisits(t *testing.T) {
 		AssertInertia("Auth/Login")
 	if n := calls.Load(); n != 0 {
 		t.Fatalf("an Inertia visit called the SSR server %d times", n)
+	}
+}
+
+// A server-rendered page has exactly one <title>: the SSR head's, not the
+// root template's as well. A client-rendered fallback keeps the root
+// template's.
+func TestSSROneTitle(t *testing.T) {
+	srv := ssrStub(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"head":["<title inertia>X</title>"],"body":"<div data-server-rendered=\"true\" id=\"app\">SSR</div>"}`)
+	})
+	res := ssrClient(t, srv.URL, 2*time.Second).Get("/login").AssertOK().AssertSee("<title inertia>X</title>")
+	if n := strings.Count(res.Body, "<title"); n != 1 {
+		t.Fatalf("server-rendered /login has %d <title> tags, want 1\n%s", n, res.Body)
+	}
+
+	down := httptest.NewServer(http.NotFoundHandler())
+	url := down.URL
+	down.Close()
+	res = ssrClient(t, url, 2*time.Second).Get("/login").AssertOK().
+		AssertSee(clientContainer).
+		AssertSee("<title inertia>" + tests.AppName + "</title>")
+	if n := strings.Count(res.Body, "<title"); n != 1 {
+		t.Fatalf("client-rendered /login has %d <title> tags, want 1\n%s", n, res.Body)
 	}
 }
