@@ -1,5 +1,5 @@
 // Service worker, rendered by the server (handlers/pwa). The server fills in
-// CACHE and PRECACHE below as JSON. CACHE changes whenever the Vite build or
+// CACHE, PRECACHE, OFFLINE_URL and CACHE_PREFIX below as JSON. CACHE changes whenever the Vite build or
 // a PWA file changes, so a new deploy installs a new worker and drops the old
 // cache.
 //
@@ -14,7 +14,7 @@
 const CACHE = {{.Cache}};
 const PRECACHE = {{.Precache}};
 const OFFLINE_URL = {{.Offline}};
-const CACHE_PREFIX = "goknox-pwa-";
+const CACHE_PREFIX = {{.Prefix}};
 
 // install: fill the cache, then take over without waiting for old tabs.
 self.addEventListener("install", (event) => {

@@ -26,6 +26,7 @@ export default defineConfig({
       : [
           laravel({
             input: ["resources/js/app.tsx"],
+            // ssr and ssrOutputDirectory are used only by --ssr apps.
             ssr: "resources/js/ssr.tsx",
             ssrOutputDirectory: "build/ssr",
             refresh: true,
@@ -37,7 +38,8 @@ export default defineConfig({
     keepGitkeep,
   ]),
   server: { host: "localhost" },
-  // The SSR bundle (--ssr) runs without node_modules, so it inlines its imports.
+  // Used only by --ssr apps: the SSR bundle runs without node_modules, so it
+  // inlines its imports.
   ssr: { noExternal: true },
   // views/app.html is a Go html/template: the HTML formatter would rewrite
   // its {{ }} actions.

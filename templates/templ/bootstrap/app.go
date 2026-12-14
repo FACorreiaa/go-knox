@@ -109,12 +109,14 @@ func requestLogger() echo.MiddlewareFunc {
 	})
 }
 
-// stateless requests (assets, health check, /api) skip sessions and CSRF, so they
-// never touch the session table.
+// stateless requests (assets, health check, /api, PWA files) skip sessions and
+// CSRF, so they never touch the session table. The PWA paths 404 in an app
+// without --pwa; a service worker update check hits /sw.js on every full load.
 func stateless(c *echo.Context) bool {
 	p := c.Request().URL.Path
 	return strings.HasPrefix(p, "/build/") || p == "/up" || p == "/favicon.ico" ||
-		p == "/api" || strings.HasPrefix(p, "/api/")
+		p == "/api" || strings.HasPrefix(p, "/api/") ||
+		p == "/sw.js" || p == "/manifest.webmanifest" || strings.HasPrefix(p, "/pwa/")
 }
 
 func skip(skipper func(*echo.Context) bool, mw echo.MiddlewareFunc) echo.MiddlewareFunc {

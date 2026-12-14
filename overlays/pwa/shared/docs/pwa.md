@@ -25,6 +25,14 @@ build gives a new name. `/sw.js` is served with `Cache-Control: no-cache`, so
 browsers see the new worker on the next visit. It installs, takes over, and
 deletes the old `goknox-pwa-*` caches. Reload twice after a deploy to see it.
 
+## A worker that will not go away
+
+Any production build served on localhost (`go run . serve` after `vp build`,
+`scripts/ssr-dev.sh`, docker) registers a worker that stays in that browser.
+A later `npm run dev` session on the same address may then show the offline
+page when air restarts the server. To remove it: DevTools, Application,
+Service workers, Unregister (and Clear storage), or use a fresh browser profile.
+
 ## Replacing the icons
 
 Overwrite the files in `public/pwa/` and keep the same names and sizes:

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
-// A fresh module per test, so the stubbed import.meta.env.PROD takes effect.
+// Each test imports pwa.ts anew. resetModules drops the cached module, so
+// every import evaluates the file again.
 async function load() {
   vi.resetModules();
   return import("./pwa");
@@ -40,6 +41,26 @@ test("registers /sw.js once, on load, in production", async () => {
   listeners.get("load")?.();
   expect(register).toHaveBeenCalledTimes(1);
   expect(register).toHaveBeenCalledWith("/sw.js");
+});
+
+test("a rejected registration is logged, not left unhandled", async () => {
+  vi.stubEnv("PROD", true);
+  const err = new Error("boom");
+  register.mockImplementation(() => Promise.reject(err));
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const unhandled = vi.fn();
+  process.on("unhandledRejection", unhandled);
+  try {
+    const { registerServiceWorker } = await load();
+    registerServiceWorker();
+    listeners.get("load")?.();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(warn).toHaveBeenCalledWith("service worker registration failed", err);
+    expect(unhandled).not.toHaveBeenCalled();
+  } finally {
+    process.off("unhandledRejection", unhandled);
+    warn.mockRestore();
+  }
 });
 
 test("does nothing without serviceWorker support", async () => {

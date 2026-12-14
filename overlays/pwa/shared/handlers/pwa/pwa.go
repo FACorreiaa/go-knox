@@ -24,6 +24,10 @@ import (
 // OfflineURL is the page the service worker shows when a navigation fails.
 const OfflineURL = "/pwa/offline.html"
 
+// cachePrefix starts every cache name. The worker deletes the caches that
+// start with it and are not its own.
+const cachePrefix = "goknox-pwa-"
+
 // pwaFiles are the files of the PWA asset FS that are precached, by name.
 var pwaFiles = []string{
 	"offline.html",
@@ -109,13 +113,13 @@ func renderServiceWorker(build, assets fs.FS) ([]byte, error) {
 		urls["/pwa/"+name] = struct{}{}
 	}
 
-	prefix := "goknox-pwa-"
+	name := cachePrefix
 	h := sha256.New()
 	raw, err := fs.ReadFile(build, "manifest.json")
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		// No build yet (dev): nothing from the build is precached.
-		prefix += "dev-"
+		name += "dev-"
 	case err != nil:
 		return nil, fmt.Errorf("read vite manifest: %w", err)
 	default:
@@ -159,7 +163,8 @@ func renderServiceWorker(build, assets fs.FS) ([]byte, error) {
 
 	data := map[string]string{}
 	for k, v := range map[string]any{
-		"Cache":    prefix + hex.EncodeToString(h.Sum(nil))[:16],
+		"Cache":    name + hex.EncodeToString(h.Sum(nil))[:16],
+		"Prefix":   cachePrefix,
 		"Precache": list,
 		"Offline":  OfflineURL,
 	} {

@@ -2,6 +2,7 @@ package pwa_test
 
 import (
 	"encoding/json"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -12,6 +13,7 @@ import (
 	"github.com/labstack/echo/v5"
 
 	"app/handlers/pwa"
+	"app/public"
 )
 
 const builtManifest = `{"resources/js/app.tsx":{"file":"assets/app-a.js","css":["assets/app-b.css"],"imports":["_v.js"]},
@@ -188,10 +190,47 @@ func TestServiceWorkerDeletesOtherCaches(t *testing.T) {
 	if !strings.Contains(body, "caches.delete") {
 		t.Errorf("no caches.delete")
 	}
-	if !strings.Contains(body, cacheName(t, body)) {
-		t.Errorf("current cache name missing")
+	var cacheLine string
+	for _, l := range strings.Split(body, "\n") {
+		if strings.HasPrefix(l, "const CACHE =") {
+			cacheLine = l
+		}
+	}
+	if !strings.Contains(cacheLine, cacheName(t, body)) {
+		t.Errorf("const CACHE line %q lacks the cache name", cacheLine)
 	}
 	if !strings.Contains(body, `"goknox-pwa-"`) {
 		t.Errorf("cleanup prefix missing")
+	}
+}
+
+// Every /pwa/ URL the worker precaches must be a file the app serves.
+func TestPrecachedPWAFilesExist(t *testing.T) {
+	body := serve(t, pwa.ServiceWorker(build(builtManifest), assets("x"))).Body.String()
+	m := regexp.MustCompile(`(?m)^const PRECACHE = (.*);$`).FindStringSubmatch(body)
+	if m == nil {
+		t.Fatalf("no PRECACHE in:\n%s", body)
+	}
+	var list []string
+	if err := json.Unmarshal([]byte(m[1]), &list); err != nil {
+		t.Fatal(err)
+	}
+	sub, err := fs.Sub(public.PWA, "pwa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, u := range list {
+		name, ok := strings.CutPrefix(u, "/pwa/")
+		if !ok {
+			continue
+		}
+		n++
+		if _, err := fs.Stat(sub, name); err != nil {
+			t.Errorf("precached %s is not in public.PWA: %v", u, err)
+		}
+	}
+	if n == 0 {
+		t.Error("no /pwa/ URLs in PRECACHE")
 	}
 }
