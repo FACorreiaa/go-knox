@@ -16,10 +16,16 @@ const keepGitkeep = {
 
 export default defineConfig({
   plugins: lazyPlugins(() => [
-    laravel({
-      input: ["resources/css/app.css", "resources/js/app.ts"],
-      refresh: ["views/**/*.templ"],
-    }),
+    // laravel-vite-plugin refuses to start a dev server when CI is set, and
+    // vitest loads this config as one. Unit tests don't need it.
+    ...(process.env.VITEST
+      ? []
+      : [
+          laravel({
+            input: ["resources/css/app.css", "resources/js/app.ts"],
+            refresh: ["views/**/*.templ"],
+          }),
+        ]),
     tailwindcss(),
     keepGitkeep,
   ]),
