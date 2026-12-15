@@ -42,6 +42,11 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+// cached looks request up in this version's cache only. caches.match would
+// search every cache, including another version's.
+const cached = (request) =>
+  caches.open(CACHE).then((cache) => cache.match(request));
+
 // fetch: see the list at the top of this file.
 self.addEventListener("fetch", (event) => {
   const request = event.request;
@@ -51,13 +56,13 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) return;
 
   if (request.mode === "navigate") {
-    event.respondWith(fetch(request).catch(() => caches.match(OFFLINE_URL)));
+    event.respondWith(fetch(request).catch(() => cached(OFFLINE_URL)));
     return;
   }
 
   if (PRECACHE.includes(url.pathname)) {
     event.respondWith(
-      caches.match(request).then((hit) => hit || fetch(request)),
+      cached(request).then((hit) => hit || fetch(request)),
     );
   }
   // Anything else: not handled, so the browser goes to the network.

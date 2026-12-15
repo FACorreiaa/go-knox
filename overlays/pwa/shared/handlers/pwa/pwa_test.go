@@ -234,3 +234,15 @@ func TestPrecachedPWAFilesExist(t *testing.T) {
 		t.Error("no /pwa/ URLs in PRECACHE")
 	}
 }
+
+// The worker reads only its own version's cache: caches.match searches every
+// cache, so a worker could serve another version's copy of a file.
+func TestServiceWorkerReadsOnlyItsCache(t *testing.T) {
+	body := serve(t, pwa.ServiceWorker(build(builtManifest), assets("x"))).Body.String()
+	if strings.Contains(body, "caches.match(") {
+		t.Errorf("the worker reads through caches.match, which searches every cache")
+	}
+	if !strings.Contains(body, "caches.open(CACHE).then((cache) => cache.match(") {
+		t.Errorf("the worker does not look up its own CACHE")
+	}
+}
