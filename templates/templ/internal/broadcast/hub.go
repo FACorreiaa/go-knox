@@ -100,7 +100,10 @@ func (h *Hub) Run(ctx context.Context) error {
 }
 
 // listen connects, LISTENs and delivers until the connection fails or ctx
-// is cancelled. connected reports whether LISTEN succeeded.
+// is cancelled. connected reports whether it caught up and began delivering:
+// a failure before that (connect, LISTEN or the catch-up query) keeps Run's
+// backoff growing, so a query that keeps failing is not retried 10 times a
+// second.
 func (h *Hub) listen(ctx context.Context) (connected bool, err error) {
 	conn, err := pgx.ConnectConfig(ctx, h.cfg)
 	if err != nil {
@@ -117,13 +120,13 @@ func (h *Hub) listen(ctx context.Context) (connected bool, err error) {
 	if !h.initialised {
 		// Start from the latest row: subscribers replay older ones themselves.
 		if err := conn.QueryRow(ctx, `SELECT coalesce(max(id), 0) FROM broadcasts`).Scan(&h.lastSeen); err != nil {
-			return true, fmt.Errorf("last id: %w", err)
+			return false, fmt.Errorf("last id: %w", err)
 		}
 		h.initialised = true
 		close(h.ready)
 	} else if err := h.load(ctx, conn); err != nil {
 		// Rows committed while the connection was down.
-		return true, err
+		return false, err
 	}
 	for {
 		// The payload is not needed: load reads every row after lastSeen,

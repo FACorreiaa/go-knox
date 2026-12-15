@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"sync"
 	"testing"
 	"time"
 
@@ -312,5 +313,58 @@ func TestHubSafetyPollDeliversWithoutNotify(t *testing.T) {
 	}
 	if got := hubBackendPID(t, db); got != pid {
 		t.Fatalf("hub backend pid %d became %d: a quiet wait reconnected", pid, got)
+	}
+}
+
+// countingHandler counts the hub's "listen failed" warnings.
+type countingHandler struct {
+	slog.Handler
+	mu sync.Mutex
+	n  int
+}
+
+func (h *countingHandler) Enabled(context.Context, slog.Level) bool { return true }
+
+func (h *countingHandler) Handle(ctx context.Context, r slog.Record) error {
+	if r.Level == slog.LevelWarn {
+		h.mu.Lock()
+		h.n++
+		h.mu.Unlock()
+	}
+	return nil
+}
+
+func (h *countingHandler) count() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.n
+}
+
+// A failure after LISTEN (here the first query, with no broadcasts table on
+// the search path) must back off like a failed connect, not retry every
+// 100ms for as long as it lasts.
+func TestHubBacksOffWhenCatchUpKeepsFailing(t *testing.T) {
+	cfg, err := pgxpool.ParseConfig(tests.DatabaseURL())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.ConnConfig.RuntimeParams["search_path"] = "goknox_no_such_schema"
+	cfg.MaxConns = 1
+	pool, err := pgxpool.NewWithConfig(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	log := &countingHandler{Handler: slog.DiscardHandler}
+	h := broadcast.NewHub(pool, slog.New(log))
+	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+	defer cancel()
+	if err := h.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// Backing off 100, 200, 400 and 800ms fits about 4 attempts in 1.5s;
+	// without backoff it is about 15.
+	if n := log.count(); n > 6 {
+		t.Fatalf("%d attempts in 1.5s; the hub is not backing off", n)
 	}
 }
