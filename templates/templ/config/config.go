@@ -108,6 +108,11 @@ func Load() (Config, error) {
 	if v, ok := os.LookupEnv("WORKFLOW_VERSION"); ok && strings.TrimSpace(v) == "" {
 		return Config{}, errors.New("WORKFLOW_VERSION must not be empty; unset it for the default")
 	}
+	// "1 " and "1" are different DBOS versions: runs started under one are
+	// not resumed under the other.
+	if c.WorkflowVersion != strings.TrimSpace(c.WorkflowVersion) {
+		return Config{}, fmt.Errorf("WORKFLOW_VERSION %q has leading or trailing spaces", c.WorkflowVersion)
+	}
 	if c.OnboardingReminderAfter <= 0 {
 		return Config{}, fmt.Errorf("ONBOARDING_REMINDER_AFTER must be positive, got %s", c.OnboardingReminderAfter)
 	}

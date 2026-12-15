@@ -130,6 +130,20 @@ func TestLoadRejectsEmptyWorkflowVersion(t *testing.T) {
 	}
 }
 
+// "1 " and "1" are different DBOS versions, so a stray space would strand
+// in-flight workflows once someone tidies the .env.
+func TestLoadRejectsPaddedWorkflowVersion(t *testing.T) {
+	for _, v := range []string{"1 ", " 1", "\t2"} {
+		t.Run(v, func(t *testing.T) {
+			t.Setenv("APP_ENV", "local")
+			t.Setenv("WORKFLOW_VERSION", v)
+			if _, err := Load(); err == nil || !strings.Contains(err.Error(), "WORKFLOW_VERSION") {
+				t.Fatalf("WORKFLOW_VERSION=%q: want an error naming it, got %v", v, err)
+			}
+		})
+	}
+}
+
 func TestLoadRejectsNonPositiveOnboardingReminderAfter(t *testing.T) {
 	for _, v := range []string{"0s", "-1m"} {
 		t.Run(v, func(t *testing.T) {
