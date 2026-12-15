@@ -29,7 +29,7 @@ Recorded at the end of phase 2b (events, listeners, broadcasting). Plan:
 - T3: pre-existing scs memstore data race in services.New (present at d24d224: 81 reports in tests/feature, commands) — any -race run over tests.New users fails **Resolved 2026-12-14:** `services.New` no longer calls `StopCleanup`, which raced with the goroutine that creates its stop channel.
 - T3: tests.DrainJobs compares Go-clock scheduled_at with DB now(); clock skew (~80ms on old container) made mail tests fail — pre-existing fragility. Resolved 2026-12-14 (see 2026-12-14-phase3b-deferred.md).
 - T3: hub_test startHub stop() not goroutine-safe (called from goroutine + cleanup; can hang/race on failure) — use sync.OnceValue
-- T3: backoff resets when LISTEN succeeds but max(id)/catch-up load then fails → 10 Hz reconnect loop on persistent post-LISTEN failure
+- T3: backoff resets when LISTEN succeeds but max(id)/catch-up load then fails → 10 Hz reconnect loop on persistent post-LISTEN failure **Resolved 2026-12-15:** the backoff resets only once the hub has caught up (`TestHubBacksOffWhenCatchUpKeepsFailing`).
 - T3: reconnect test relies on sends landing inside 100ms backoff window
 - T3: StartHub timeout error drops underlying listen error
 - T3: SIGTERM before hub Ready makes serve exit with error instead of nil
@@ -39,11 +39,11 @@ Recorded at the end of phase 2b (events, listeners, broadcasting). Plan:
 - T4: silent shadowing — order matters, undocumented on Channels/Public
 - T4: pattern >100 bytes accepted though unmatchable
 - T5: stream keeps streaming into a 500 if session commit fails at WriteHeader (check res.Status after WriteHeader)
-- T5: heartbeat recheck query has no timeout; a stalled DB blocks hub-stop handling until graceful cutoff
+- T5: heartbeat recheck query has no timeout; a stalled DB blocks hub-stop handling until graceful cutoff **Resolved 2026-12-15:** each recheck gets one heartbeat, then the stream closes (`TestStreamClosesWhenRecheckStalls`).
 - T5: tests/sse.go parser doesn't treat bare CR as a line end
 - T5: no feature test for slow-subscriber stream end or nil-hub 503
 - T5: repeated channels= params silently ignored after the first
-- T6: prune landing between CursorState and Replay could skip rows without reset
+- T6: prune landing between CursorState and Replay could skip rows without reset **Resolved 2026-12-15:** `broadcast.ReplayAfter` reads both from one snapshot (`TestReplayAfterSurvivesPruneBetweenItsReads`).
 - T6: no exactly-500 / exactly-1000 pending test
 - T6: TestReplayCursorZeroNeverResets lacks syncHub, can pass via live delivery
 - T6: TestReplayBadCursor400 map+switch structure; replay() takes http.ResponseWriter not io.Writer

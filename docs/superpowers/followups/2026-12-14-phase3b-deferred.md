@@ -22,7 +22,7 @@ Recorded at the end of phase 3b: `--ssr` (Inertia server-side rendering) and `--
 - ~~Phase 4 constraint: Cloudflare Containers has no Node SSR sidecar.~~ Resolved by phase 4: deployment is left open, and `docs/deploy.md` says SSR needs a second container (leave `INERTIA_SSR_URL` unset on hosts without one).
 
 **PWA**
-- `sw.js`: scope `caches.match` to the current `CACHE`, so a stale cache of an older version is never read.
+- `sw.js`: scope `caches.match` to the current `CACHE`, so a stale cache of an older version is never read. **Resolved 2026-12-15:** lookups go through `caches.open(CACHE)` (`TestServiceWorkerReadsOnlyItsCache`).
 - PWA tests:
   - pin the exact precache set;
   - check the ignored `json.Unmarshal` error (`pwa_test.go:83`);

@@ -23,7 +23,7 @@ Recorded at the end of phase 2c (DBOS workflows, interactive `goknox new`, APP_N
 
 ## Deferred (minor; triaged OK to defer by the final review)
 
-- T1: a padded `WORKFLOW_VERSION` such as "1 " is accepted untrimmed; the whitespace-only case is untested.
+- T1: a padded `WORKFLOW_VERSION` such as "1 " is accepted untrimmed; the whitespace-only case is untested. **Resolved 2026-12-15:** `config.Load` refuses leading or trailing spaces (`TestLoadRejectsPaddedWorkflowVersion`).
 - T1/T2: 2db5520 and 79cfe93 are not bisectable (each is fixed by the next commit), and the fix-wave commits 7e8fab1..0ec50f8 fail `pack-check` until 3946464 repacks. A squash merge resolves all of these.
 - T2: DBOS logs an ERROR "Error dequeuing workflows ... context canceled" at shutdown in about 1 of 15 test runs. It is an upstream race and harmless.
 - T2: idempotency after SUCCESS is untested. `ReturnExisting` does not depend on status.
@@ -38,7 +38,7 @@ Recorded at the end of phase 2c (DBOS workflows, interactive `goknox new`, APP_N
 - T5: `orBase` validates input before trimming it.
 - T5: the confirm defaults to Yes, so Ctrl-D means yes in accessible mode.
 - T5: Ctrl-C in accessible mode exits without printing `goknox: aborted`.
-- T5: the dir prompt accepts an existing non-empty dir, which then fails after the confirm.
+- T5: the dir prompt accepts an existing non-empty dir, which then fails after the confirm. **Resolved 2026-12-15:** the prompt checks `generate.CheckTarget` (`TestHuhPrompterRejectsNonEmptyDir`).
 - T5: the Bubble Tea path has no automated test.
 - Fix wave: `AGENTS.md` says "retries a failed insert", but step 3 also retries `FindUser`.
 - Fix wave: the retry test's `river_job` trigger survives a hard kill or a `go test` timeout. It is harmless and is dropped on the next run.
