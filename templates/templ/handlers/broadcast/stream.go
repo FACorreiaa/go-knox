@@ -226,7 +226,11 @@ func live(ctx context.Context, s *services.Services, w http.ResponseWriter, rc *
 			if bcast.WriteComment(w, "ping") != nil || rc.Flush() != nil {
 				return
 			}
-			ok, err := still(ctx)
+			// A recheck gets one heartbeat: a stalled database must not hold
+			// the stream (and hub shutdown) open; the client reconnects.
+			checkCtx, cancel := context.WithTimeout(ctx, heartbeat)
+			ok, err := still(checkCtx)
+			cancel()
 			if err != nil && ctx.Err() == nil {
 				s.Log.Warn("broadcast stream: recheck failed; closing", "err", err)
 			}

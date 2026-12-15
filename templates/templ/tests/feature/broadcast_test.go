@@ -312,6 +312,25 @@ func TestStreamClosesWhenSessionExpires(t *testing.T) {
 	}
 }
 
+// A recheck that stalls (here on a locked sessions table) must not hold the
+// stream open: it is given one heartbeat, then the stream closes and the
+// client reconnects.
+func TestStreamClosesWhenRecheckStalls(t *testing.T) {
+	_, s, st := sessionStream(t)
+	ctx := context.Background()
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = tx.Rollback(ctx) }) // before the tables are truncated
+	if _, err := tx.Exec(ctx, `LOCK TABLE sessions IN ACCESS EXCLUSIVE MODE`); err != nil {
+		t.Fatal(err)
+	}
+	if !st.Closed(time.Second) {
+		t.Fatal("stream still open 1s into a stalled recheck")
+	}
+}
+
 // The stream reads the session, never writes it: its expiry is what the
 // login left, however many heartbeats pass.
 func TestStreamDoesNotTouchSession(t *testing.T) {
