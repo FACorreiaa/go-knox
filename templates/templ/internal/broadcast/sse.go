@@ -95,6 +95,17 @@ func ParseCursor(header, query string) (last int64, ok bool, err error) {
 // broadcast_prunes above last). Pruning other channels does not count, so
 // an idle client on a quiet channel keeps a valid cursor.
 func CursorState(ctx context.Context, db *pgxpool.Pool, channels []string, last int64) (reset bool, err error) {
+	return cursorState(ctx, db, channels, last)
+}
+
+// querier is what CursorState and Replay read through: the pool, or the
+// transaction ReplayAfter holds.
+type querier interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+func cursorState(ctx context.Context, db querier, channels []string, last int64) (reset bool, err error) {
 	if last == 0 {
 		return false, nil
 	}
@@ -107,9 +118,37 @@ func CursorState(ctx context.Context, db *pgxpool.Pool, channels []string, last 
 	return reset, nil
 }
 
+// beforeReplay, when set (tests only), runs in ReplayAfter between the
+// cursor check and the replay.
+var beforeReplay func()
+
+// ReplayAfter is CursorState and then, unless that says reset, Replay. Both
+// read one snapshot, so a prune between them cannot delete messages the
+// cursor check let through: the client gets them or a reset.
+func ReplayAfter(ctx context.Context, db *pgxpool.Pool, channels []string, last int64, limit int) (reset bool, page []Message, err error) {
+	tx, err := db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return false, nil, fmt.Errorf("broadcast: replay: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }() // read only: nothing to commit
+	reset, err = cursorState(ctx, tx, channels, last)
+	if err != nil || reset {
+		return reset, nil, err
+	}
+	if beforeReplay != nil {
+		beforeReplay()
+	}
+	page, err = replay(ctx, tx, channels, last, limit)
+	return false, page, err
+}
+
 // Replay returns up to limit messages on channels with id after after, in
 // id order.
 func Replay(ctx context.Context, db *pgxpool.Pool, channels []string, after int64, limit int) ([]Message, error) {
+	return replay(ctx, db, channels, after, limit)
+}
+
+func replay(ctx context.Context, db querier, channels []string, after int64, limit int) ([]Message, error) {
 	rows, err := db.Query(ctx, `SELECT id, channel, event, data FROM broadcasts
 		WHERE channel = ANY($1) AND id > $2 ORDER BY id LIMIT $3`, channels, after, limit)
 	if err != nil {

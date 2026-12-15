@@ -228,3 +228,18 @@ func TestReplay(t *testing.T) {
 		t.Fatalf("Replay limit 2 = %+v", got)
 	}
 }
+
+// A prune that lands between the cursor check and the replay must not cost
+// the client messages: it gets either the messages or a reset.
+func TestReplayAfterSurvivesPruneBetweenItsReads(t *testing.T) {
+	db := tests.DB(t)
+	ids := publish(t, db, "a", 3)
+	broadcast.SetBeforeReplay(t, func() { pruneThrough(t, db, ids[2]) })
+	reset, page, err := broadcast.ReplayAfter(context.Background(), db, []string{"a"}, ids[0], 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reset && len(page) != 2 {
+		t.Fatalf("no reset and %d of the 2 missed messages", len(page))
+	}
+}

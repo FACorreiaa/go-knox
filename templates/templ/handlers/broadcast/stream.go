@@ -164,7 +164,7 @@ func sessionExists(ctx context.Context, store scs.Store, token string) (bool, er
 
 // replay writes what the client missed after last on channels: a reset
 // event if part of that was pruned or the cursor was never issued here
-// (bcast.CursorState; lastSent is then 0: live delivers everything), else up to
+// (bcast.ReplayAfter; lastSent is then 0: live delivers everything), else up to
 // replayPage messages. lastSent is the highest id the client now has: the
 // last one replayed, or the cursor itself when nothing was. The cursor
 // counts because the client already has every id up to it, and the hub may
@@ -173,16 +173,12 @@ func sessionExists(ctx context.Context, store scs.Store, token string) (bool, er
 // for the next page.
 func replay(ctx context.Context, s *services.Services, w http.ResponseWriter,
 	channels []string, last int64) (lastSent int64, more bool, err error) {
-	reset, err := bcast.CursorState(ctx, s.DB, channels, last)
+	reset, page, err := bcast.ReplayAfter(ctx, s.DB, channels, last, replayPage+1)
 	if err != nil {
 		return 0, false, err
 	}
 	if reset {
 		return 0, false, bcast.WriteReset(w)
-	}
-	page, err := bcast.Replay(ctx, s.DB, channels, last, replayPage+1)
-	if err != nil {
-		return 0, false, err
 	}
 	more = len(page) > replayPage
 	lastSent = last
