@@ -52,7 +52,7 @@ func (h huhPrompter) prompt(opts *generate.Options, missing []string, in io.Read
 				if strings.TrimSpace(s) == "" {
 					return errors.New("target directory required")
 				}
-				return nil
+				return generate.CheckTarget(strings.TrimSpace(s))
 			})))
 		if err != nil {
 			return err

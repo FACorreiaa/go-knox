@@ -52,6 +52,36 @@ func overlayPrefixes(o Options) []string {
 
 // runFrom is the testable core of Run: archives are passed in and the
 // next-steps text goes to out.
+// CheckTarget returns an error unless dir is missing or an empty directory,
+// the only targets generation accepts.
+func CheckTarget(dir string) error {
+	target, err := filepath.Abs(dir)
+	if err != nil {
+		return fmt.Errorf("resolve target directory: %w", err)
+	}
+	_, err = targetState(target, dir)
+	return err
+}
+
+// targetState reports whether target is an existing empty directory, and
+// errors if it exists and is anything else. dir is the name for messages.
+func targetState(target, dir string) (emptyDir bool, err error) {
+	ents, rerr := os.ReadDir(target)
+	if rerr == nil {
+		if len(ents) > 0 {
+			return false, fmt.Errorf("target %q exists and is not empty", dir)
+		}
+		return true, nil
+	}
+	if !errors.Is(rerr, fs.ErrNotExist) {
+		// exists but is not a readable directory (e.g. a file)
+		if _, serr := os.Stat(target); serr == nil {
+			return false, fmt.Errorf("target %q exists and is not empty", dir)
+		}
+	}
+	return false, nil
+}
+
 func runFrom(o Options, templ, overlays []byte, out io.Writer) (err error) {
 	if err := o.Validate(); err != nil {
 		return err
@@ -60,17 +90,9 @@ func runFrom(o Options, templ, overlays []byte, out io.Writer) (err error) {
 	if err != nil {
 		return fmt.Errorf("resolve target directory: %w", err)
 	}
-	emptyDir := false
-	if ents, rerr := os.ReadDir(target); rerr == nil {
-		if len(ents) > 0 {
-			return fmt.Errorf("target %q exists and is not empty", o.Dir)
-		}
-		emptyDir = true
-	} else if !errors.Is(rerr, fs.ErrNotExist) {
-		// exists but is not a readable directory (e.g. a file)
-		if _, serr := os.Stat(target); serr == nil {
-			return fmt.Errorf("target %q exists and is not empty", o.Dir)
-		}
+	emptyDir, err := targetState(target, o.Dir)
+	if err != nil {
+		return err
 	}
 
 	parent := filepath.Dir(target)

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -98,6 +99,31 @@ func TestHuhPrompterValidatesModule(t *testing.T) {
 	}
 	if !strings.Contains(out, `invalid module path "My App"`) {
 		t.Errorf("output lacks the inline module error:\n%s", out)
+	}
+}
+
+// A directory that is not empty is refused at the prompt, not after every
+// other question and the confirm.
+func TestHuhPrompterRejectsNonEmptyDir(t *testing.T) {
+	root := t.TempDir()
+	taken := filepath.Join(root, "taken")
+	if err := os.MkdirAll(taken, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(taken, "go.mod"), []byte("module x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fresh := filepath.Join(root, "shop")
+	opts := generate.Options{UI: "templ", Module: "example.com/shop", AppName: "Shop"}
+	out, err := runAccessible(t, &opts, []string{"dir"}, taken, fresh, "y")
+	if err != nil {
+		t.Fatalf("prompt: %v\n%s", err, out)
+	}
+	if opts.Dir != fresh {
+		t.Fatalf("dir = %q, want %q", opts.Dir, fresh)
+	}
+	if !strings.Contains(out, "is not empty") {
+		t.Errorf("output lacks the inline not-empty error:\n%s", out)
 	}
 }
 
