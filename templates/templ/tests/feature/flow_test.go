@@ -175,6 +175,22 @@ func TestVerifyLinkMarksVerified(t *testing.T) {
 	assertRedirect(t, c.Get(link), "/dashboard")
 }
 
+// A mail scanner or click tracker that appends its own parameters does not
+// break the link.
+func TestVerifyLinkSurvivesAppendedTrackingParams(t *testing.T) {
+	c := tests.New(t)
+	db := tests.DB(t) // before registerAndLink; see registerAndDrain
+	link := registerAndLink(t, c)
+	assertRedirect(t, c.Get(link+"&utm_source=newsletter&utm_medium=email"), "/dashboard")
+	u, err := models.FindUserByEmail(context.Background(), db, "ada@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.EmailVerifiedAt == nil {
+		t.Fatal("not verified")
+	}
+}
+
 func TestVerifyLinkSurvivesLoginDetour(t *testing.T) {
 	c := tests.New(t)
 	db := tests.DB(t) // before registerAndLink; see registerAndDrain

@@ -28,10 +28,10 @@ func TestSignVerifyRoundTrip(t *testing.T) {
 	if u.Query().Get("expires") == "" || u.Query().Get("signature") == "" {
 		t.Fatalf("missing params: %s", u)
 	}
-	if err := New(key).Verify(u, now); err != nil {
+	if err := New(key).Verify(u, now, "a", "b"); err != nil {
 		t.Fatal(err)
 	}
-	if err := New([]byte("another key another key another!")).Verify(u, now); err != ErrInvalidSignature {
+	if err := New([]byte("another key another key another!")).Verify(u, now, "a", "b"); err != ErrInvalidSignature {
 		t.Fatalf("other key: %v", err)
 	}
 }
@@ -42,16 +42,24 @@ func TestVerifyRejectsTamperedPathQueryOrSignature(t *testing.T) {
 
 	p := *u
 	p.Path = strings.Replace(p.Path, "/42/", "/43/", 1)
-	if err := s.Verify(&p, now); err != ErrInvalidSignature {
+	if err := s.Verify(&p, now, "a", "b"); err != ErrInvalidSignature {
 		t.Fatalf("path: %v", err)
 	}
 
 	q := *u
 	qq := q.Query()
-	qq.Set("admin", "1")
+	qq.Set("a", "9")
 	q.RawQuery = qq.Encode()
-	if err := s.Verify(&q, now); err != ErrInvalidSignature {
-		t.Fatalf("query: %v", err)
+	if err := s.Verify(&q, now, "a", "b"); err != ErrInvalidSignature {
+		t.Fatalf("changed signed param: %v", err)
+	}
+
+	r := *u
+	rq := r.Query()
+	rq.Del("b")
+	r.RawQuery = rq.Encode()
+	if err := s.Verify(&r, now, "a", "b"); err != ErrInvalidSignature {
+		t.Fatalf("removed signed param: %v", err)
 	}
 
 	g := *u
@@ -63,7 +71,7 @@ func TestVerifyRejectsTamperedPathQueryOrSignature(t *testing.T) {
 	}
 	gq.Set("signature", flip+sig[1:])
 	g.RawQuery = gq.Encode()
-	if err := s.Verify(&g, now); err != ErrInvalidSignature {
+	if err := s.Verify(&g, now, "a", "b"); err != ErrInvalidSignature {
 		t.Fatalf("signature: %v", err)
 	}
 
@@ -71,7 +79,7 @@ func TestVerifyRejectsTamperedPathQueryOrSignature(t *testing.T) {
 	mq := m.Query()
 	mq.Del("signature")
 	m.RawQuery = mq.Encode()
-	if err := s.Verify(&m, now); err != ErrInvalidSignature {
+	if err := s.Verify(&m, now, "a", "b"); err != ErrInvalidSignature {
 		t.Fatalf("missing signature: %v", err)
 	}
 }
@@ -79,10 +87,10 @@ func TestVerifyRejectsTamperedPathQueryOrSignature(t *testing.T) {
 func TestVerifyRejectsExpired(t *testing.T) {
 	u := signedURL(t)
 	exp := now.Add(time.Hour)
-	if err := New(key).Verify(u, exp); err != nil {
+	if err := New(key).Verify(u, exp, "a", "b"); err != nil {
 		t.Fatalf("at expiry: %v", err)
 	}
-	if err := New(key).Verify(u, exp.Add(time.Second)); err != ErrExpired {
+	if err := New(key).Verify(u, exp.Add(time.Second), "a", "b"); err != ErrExpired {
 		t.Fatalf("got %v", err)
 	}
 }
@@ -92,7 +100,7 @@ func TestVerifyIgnoresQueryOrder(t *testing.T) {
 	q := u.Query()
 	reordered := *u
 	reordered.RawQuery = "signature=" + q.Get("signature") + "&expires=" + q.Get("expires") + "&a=1&b=2"
-	if err := New(key).Verify(&reordered, now); err != nil {
+	if err := New(key).Verify(&reordered, now, "a", "b"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -102,7 +110,36 @@ func TestVerifyTamperedExpiresIsInvalid(t *testing.T) {
 	q := u.Query()
 	q.Set("expires", "9999999999")
 	u.RawQuery = q.Encode()
-	if err := New(key).Verify(u, now); err != ErrInvalidSignature {
+	if err := New(key).Verify(u, now, "a", "b"); err != ErrInvalidSignature {
+		t.Fatalf("got %v", err)
+	}
+}
+
+// A mail scanner or click tracker may append its own parameters. They are not
+// signed, so they do not break the link.
+func TestVerifyIgnoresAppendedParams(t *testing.T) {
+	u := signedURL(t)
+	u.RawQuery += "&utm_source=newsletter&fbclid=x1"
+	if err := New(key).Verify(u, now, "a", "b"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A second value for a signed parameter is a change to it, not an extra.
+func TestVerifyRejectsRepeatedSignedParam(t *testing.T) {
+	for _, extra := range []string{"&expires=9999999999", "&a=9"} {
+		u := signedURL(t)
+		u.RawQuery += extra
+		if err := New(key).Verify(u, now, "a", "b"); err != ErrInvalidSignature {
+			t.Fatalf("%s: got %v", extra, err)
+		}
+	}
+}
+
+// Every parameter the URL had at Sign time stays covered: a caller that
+// forgets to name one gets a rejection, never an unchecked parameter.
+func TestVerifyRejectsUnnamedSignedParam(t *testing.T) {
+	if err := New(key).Verify(signedURL(t), now, "a"); err != ErrInvalidSignature {
 		t.Fatalf("got %v", err)
 	}
 }
