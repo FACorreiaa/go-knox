@@ -54,8 +54,19 @@ class FakeSource {
 
 const create = (url: string) => new FakeSource(url) as unknown as EventSource;
 
+// probes records each status check; the stream answers with status.
+let probes: string[] = [];
+let status = 503;
+const probe = async (url: string) => {
+  probes.push(url);
+  return status;
+};
+const opts = { create, probe };
+
 beforeEach(() => {
   FakeSource.all = [];
+  probes = [];
+  status = 503;
   vi.useFakeTimers();
 });
 
@@ -63,59 +74,93 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-test("openStream passes each named event's data to its handler", () => {
+test("openStream passes each named event's data to its handler", async () => {
   const got: string[] = [];
-  openStream("/broadcast?channels=a", { notification: (d) => got.push(d) }, { create });
+  openStream("/broadcast?channels=a", { notification: (d) => got.push(d) }, opts);
   FakeSource.all[0].send("notification", '{"id":"x"}', "5");
   expect(got).toEqual(['{"id":"x"}']);
 });
 
-test("openStream leaves a browser-managed reconnect alone", () => {
-  openStream("/broadcast?channels=a&last_event_id=3", { e: () => {} }, { create });
+test("openStream leaves a browser-managed reconnect alone", async () => {
+  openStream("/broadcast?channels=a&last_event_id=3", { e: () => {} }, opts);
   const es = FakeSource.all[0];
   es.readyState = 0; // CONNECTING: the browser retries with Last-Event-ID itself
   es.fire("error", new Event("error"));
-  vi.runAllTimers();
+  await vi.runAllTimersAsync();
   expect(FakeSource.all).toHaveLength(1);
 });
 
-test("openStream resumes from the last seen id after a hard failure", () => {
-  openStream("/broadcast?channels=a&last_event_id=3", { e: () => {} }, { create });
+test("openStream resumes from the last seen id after a hard failure", async () => {
+  openStream("/broadcast?channels=a&last_event_id=3", { e: () => {} }, opts);
   FakeSource.all[0].send("e", "one", "8");
   FakeSource.all[0].fail();
   expect(FakeSource.all).toHaveLength(1);
-  vi.advanceTimersByTime(1000);
+  await vi.advanceTimersByTimeAsync(1000);
   expect(FakeSource.all).toHaveLength(2);
   expect(FakeSource.all[1].url).toBe("/broadcast?channels=a&last_event_id=8");
 });
 
-test("openStream keeps the page's cursor when nothing arrived before a failure", () => {
-  openStream("/broadcast?channels=a&last_event_id=3", { e: () => {} }, { create });
+test("openStream keeps the page's cursor when nothing arrived before a failure", async () => {
+  openStream("/broadcast?channels=a&last_event_id=3", { e: () => {} }, opts);
   FakeSource.all[0].fail();
-  vi.advanceTimersByTime(1000);
+  await vi.advanceTimersByTimeAsync(1000);
   expect(FakeSource.all[1].url).toBe("/broadcast?channels=a&last_event_id=3");
 });
 
-test("openStream backs off between hard failures and resets once open", () => {
-  openStream("/s", { e: () => {} }, { create });
+test("openStream backs off between hard failures and resets once open", async () => {
+  openStream("/s", { e: () => {} }, opts);
   FakeSource.all[0].fail();
-  vi.advanceTimersByTime(1000);
+  await vi.advanceTimersByTimeAsync(1000);
   FakeSource.all[1].fail();
-  vi.advanceTimersByTime(1000);
+  await vi.advanceTimersByTimeAsync(1000);
   expect(FakeSource.all).toHaveLength(2);
-  vi.advanceTimersByTime(1000);
+  await vi.advanceTimersByTimeAsync(1000);
   expect(FakeSource.all).toHaveLength(3);
   FakeSource.all[2].fire("open", new Event("open"));
   FakeSource.all[2].fail();
-  vi.advanceTimersByTime(1000);
+  await vi.advanceTimersByTimeAsync(1000);
   expect(FakeSource.all).toHaveLength(4);
 });
 
-test("openStream's close stops the source and any pending reconnect", () => {
-  const close = openStream("/s", { e: () => {} }, { create });
+test("openStream's close stops the source and any pending reconnect", async () => {
+  const close = openStream("/s", { e: () => {} }, opts);
   FakeSource.all[0].fail();
   close();
-  vi.runAllTimers();
+  await vi.runAllTimersAsync();
   expect(FakeSource.all).toHaveLength(1);
   expect(FakeSource.all[0].closed).toBe(true);
+});
+
+test("openStream stops for good when the stream answers 401 or 403", async () => {
+  for (const code of [401, 403]) {
+    FakeSource.all = [];
+    status = code;
+    openStream("/broadcast?channels=user.1&last_event_id=3", { e: () => {} }, opts);
+    FakeSource.all[0].fail();
+    await vi.runAllTimersAsync();
+    expect(FakeSource.all).toHaveLength(1);
+  }
+  expect(probes).toEqual([
+    "/broadcast?channels=user.1&last_event_id=3",
+    "/broadcast?channels=user.1&last_event_id=3",
+  ]);
+});
+
+test("openStream keeps retrying when the check itself fails", async () => {
+  status = 0; // the probe could not reach the server
+  openStream("/s", { e: () => {} }, opts);
+  FakeSource.all[0].fail();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(FakeSource.all).toHaveLength(2);
+});
+
+test("openStream's close during the check prevents a reconnect", async () => {
+  let answer: (n: number) => void = () => {};
+  const slow = () => new Promise<number>((r) => (answer = r));
+  const close = openStream("/s", { e: () => {} }, { create, probe: slow });
+  FakeSource.all[0].fail();
+  close();
+  answer(503);
+  await vi.runAllTimersAsync();
+  expect(FakeSource.all).toHaveLength(1);
 });
