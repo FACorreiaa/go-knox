@@ -43,6 +43,7 @@ func (c *Work) Run(ctx context.Context, _ []string) error {
 	if c.Boot == nil {
 		return errors.New("queue:work: Boot is nil; set it to bootstrap.Boot so queued listeners get workers")
 	}
+	logBoot(c.Log, c.Name())
 	pool, err := database.Connect(ctx, c.Config.DatabaseURL)
 	if err != nil {
 		return err

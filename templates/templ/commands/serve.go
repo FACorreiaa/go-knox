@@ -30,6 +30,7 @@ func (*Serve) Name() string        { return "serve" }
 func (*Serve) Description() string { return "Start the HTTP server" }
 
 func (c *Serve) Run(ctx context.Context, _ []string) error {
+	logBoot(c.Log, c.Name())
 	if c.Config.DevKey && c.Log != nil {
 		c.Log.Warn("APP_KEY is empty; using an insecure local development key")
 	}
