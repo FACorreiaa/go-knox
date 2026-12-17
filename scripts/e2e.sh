@@ -18,6 +18,10 @@
 #
 # Each run's database, containers and images are removed when it ends, and
 # again on exit, pass or fail.
+#
+# E2E_RUNS limits the check to the named runs (space-separated, e.g.
+# E2E_RUNS="templ inertia-full"); CI runs each in its own job. Unset or empty
+# runs all four. An unknown name fails before anything starts.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -33,6 +37,21 @@ RUNS=(
 	"templ-pwa templ --pwa goknox-e2e-templ-pwa 54359 127.0.0.1:18109"
 	"inertia-full inertia --ssr,--pwa goknox-e2e-inertia-full 54369 127.0.0.1:18119"
 )
+
+if [ -n "${E2E_RUNS:-}" ]; then
+	selected=()
+	for want in $E2E_RUNS; do
+		found=
+		for r in "${RUNS[@]}"; do
+			if [ "${r%% *}" = "$want" ]; then selected+=("$r"); found=1; fi
+		done
+		if [ -z "$found" ]; then
+			echo "e2e: unknown run '$want' in E2E_RUNS (runs: templ inertia templ-pwa inertia-full)" >&2
+			exit 2
+		fi
+	done
+	RUNS=("${selected[@]}")
+fi
 
 # The SSR container's host address, for runs with --ssr.
 SSR_ADDR=127.0.0.1:18714

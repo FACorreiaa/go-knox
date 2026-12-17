@@ -8,16 +8,23 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same pull request cancels the run still going.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# The jobs run in parallel, each on its own runner. No Postgres service:
+# ref-test and e2e start their own via docker compose (ref-test as project
+# goknox-ref on 54329, which inertia-test reuses in its own job; each e2e
+# job runs one project: goknox-e2e 54339, goknox-e2e-inertia 54349,
+# goknox-e2e-templ-pwa 54359 or goknox-e2e-inertia-full 54369).
 jobs:
-  ci:
+  checks:
+    name: archives, CLI and JS unit tests
     runs-on: ubuntu-latest
-    # No Postgres service: ref-test and e2e start their own via docker compose
-    # (ref-test as project goknox-ref on 54329, which inertia-test reuses; e2e
-    # runs four projects one after the other: goknox-e2e 54339, goknox-e2e-inertia
-    # 54349, goknox-e2e-templ-pwa 54359 and goknox-e2e-inertia-full 54369).
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
-
       - uses: actions/setup-go@v6
         with:
           # The reference app's go.mod has the higher floor (go-mail needs
@@ -26,7 +33,6 @@ jobs:
           cache-dependency-path: |
             go.sum
             templates/templ/go.sum
-
       - uses: actions/setup-node@v6
         with:
           node-version: 24
@@ -38,16 +44,64 @@ jobs:
       - name: CLI tests
         run: make test
 
-      - name: Reference app tests
-        run: make ref-test
-
-      - name: Inertia app tests
-        run: make inertia-test
-
       # ref-test is Go only; inertia-test runs the Inertia app's npm test.
       - name: Reference app JS unit tests
         working-directory: templates/templ
         run: npm ci --no-audit --no-fund && npm test
 
+  ref-test:
+    name: reference app tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: templates/templ/go.mod
+          cache-dependency-path: |
+            go.sum
+            templates/templ/go.sum
+      - run: make ref-test
+
+  inertia-test:
+    name: Inertia app tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: templates/templ/go.mod
+          cache-dependency-path: |
+            go.sum
+            templates/templ/go.sum
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: make inertia-test
+
+  e2e:
+    name: e2e (${{ matrix.run }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      # One failing run does not cancel the others, so a run shows every
+      # broken variant at once.
+      fail-fast: false
+      matrix:
+        run: [templ, inertia, templ-pwa, inertia-full]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: templates/templ/go.mod
+          cache-dependency-path: |
+            go.sum
+            templates/templ/go.sum
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
       - name: End to end
+        env:
+          E2E_RUNS: ${{ matrix.run }}
         run: make e2e
