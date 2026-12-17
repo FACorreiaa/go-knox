@@ -305,11 +305,19 @@ run_ui() (
 	if [ "$SSR" = 1 ]; then SSR_URL="http://$SSR_ADDR"; fi
 	INERTIA_SSR_URL="$SSR_URL" APP_ADDR="$SERVE_ADDR" "$DIR/app" serve &
 	echo $! >"$DIR/server.pid"
-	for _ in $(seq 1 50); do
-		curl -fsS "http://$SERVE_ADDR/up" >/dev/null 2>&1 && break
+	# Up to 30 s: a freshly built binary's first start can be slow on a busy
+	# machine (it once printed nothing for 10 s right after the SSR image
+	# build). Stops early if the server exits.
+	up=
+	for _ in $(seq 1 150); do
+		if curl -fsS "http://$SERVE_ADDR/up" >/dev/null 2>&1; then up=1; break; fi
+		kill -0 "$(cat "$DIR/server.pid")" 2>/dev/null || break
 		sleep 0.2
 	done
-	curl -fsS "http://$SERVE_ADDR/up"
+	if [ -z "$up" ]; then
+		echo "e2e: the server on $SERVE_ADDR did not answer /up (exited, or not up after 30 s)" >&2
+		exit 1
+	fi
 	curl -fsS "http://$SERVE_ADDR/api/version" | grep -F '"app":"My \"Shop\""'
 	login=$(curl -fsS "http://$SERVE_ADDR/login")
 	if [ "$SSR" = 1 ]; then
