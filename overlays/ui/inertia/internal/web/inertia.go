@@ -27,9 +27,10 @@ import (
 //   - restores c.Response() when it returns, even on a panic, so Recover's
 //     error page is written to the client, not to the discarded buffer;
 //   - keeps Cookie in Vary, which gonertia replaces with X-Inertia;
-//   - stores the flash data gonertia popped on the way in again when the
+//   - stores the flash messages gonertia popped on the way in again when the
 //     handler redirects without gonertia (as the auth middleware's c.Redirect
-//     does), so the message reaches the page the redirect leads to.
+//     does), so the message reaches the page the redirect leads to. Validation
+//     errors are dropped instead (see reflash).
 func Inertia(i *gonertia.Inertia) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c *echo.Context) (err error) {
@@ -65,12 +66,18 @@ func isRedirect(status int) bool {
 	return status >= 300 && status < 400 && status != http.StatusNotModified
 }
 
-// reflash stores the request's flash data (flash, validation errors, clear
-// history) for the next request again. gonertia does so itself only in
-// i.Redirect, i.Back and i.Location, and i.Redirect is its only exported way
-// in, so the redirect that call writes is discarded. Storing data a gonertia
-// redirect already stored again changes nothing.
+// reflash stores the request's flash messages and clear-history flag for the
+// next request again. gonertia does so itself only in i.Redirect, i.Back and
+// i.Location, and i.Redirect is its only exported way in, so the redirect
+// that call writes is discarded. Storing data a gonertia redirect already
+// stored again changes nothing.
+//
+// Validation errors are left out: they belong to the form the redirect came
+// back to, and carried on they would show on whatever page the redirect chain
+// ends at. Errors a handler sets with Back are stored by Back's own redirect,
+// before this runs.
 func reflash(i *gonertia.Inertia, r *http.Request) {
+	r = r.WithContext(gonertia.SetValidationErrors(r.Context(), nil))
 	i.Redirect(&bufferedWriter{header: http.Header{}}, r, "/")
 }
 

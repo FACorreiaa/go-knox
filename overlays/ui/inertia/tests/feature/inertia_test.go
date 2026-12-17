@@ -235,6 +235,34 @@ func TestInertiaFlash(t *testing.T) {
 	}
 }
 
+// TestInertiaErrorsDoNotSurviveARedirect checks that validation errors reach
+// only the next request: when that request redirects (the auth middleware's
+// c.Redirect), they are dropped rather than shown on the page the redirect
+// chain ends on, while a flash message still goes through (TestInertiaFlash).
+func TestInertiaErrorsDoNotSurviveARedirect(t *testing.T) {
+	c, s := inertiaClient(t)
+	c.Echo().POST("/test/fail", func(ec *echo.Context) error {
+		return web.BackOr(ec, s, map[string]string{"email": "The email is invalid."}, "/test/bounce")
+	}, pageMW(s)...)
+	c.Echo().GET("/test/bounce", func(ec *echo.Context) error {
+		return ec.Redirect(http.StatusFound, "/login")
+	}, pageMW(s)...)
+
+	c.Inertia(http.MethodPost, "/test/fail", map[string]any{}).AssertStatus(http.StatusSeeOther)
+	c.Inertia(http.MethodGet, "/test/bounce", nil).AssertStatus(http.StatusFound)
+	p := c.Inertia(http.MethodGet, "/login", nil).AssertOK().AssertInertia("Auth/Login")
+	if errs, _ := p["errors"].(map[string]any); len(errs) != 0 {
+		t.Fatalf("props.errors = %v after a redirect, want none", p["errors"])
+	}
+
+	c.PostForm("/test/fail", url.Values{}).AssertStatus(http.StatusSeeOther)
+	c.Get("/test/bounce").AssertStatus(http.StatusFound)
+	p = c.Get("/login").AssertOK().AssertInertia("Auth/Login")
+	if errs, _ := p["errors"].(map[string]any); len(errs) != 0 {
+		t.Fatalf("full page: props.errors = %v after a redirect, want none", p["errors"])
+	}
+}
+
 // TestInertiaBackWithErrors checks web.Back: a 303 to the Referer, with the
 // validation errors in props.errors on the next page only.
 func TestInertiaBackWithErrors(t *testing.T) {
